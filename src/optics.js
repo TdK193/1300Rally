@@ -1,6 +1,7 @@
 import * as T from 'three'
 import {clipBuffer,finishBand} from './visibility.js'
 import {worldScale} from './graphics.js'
+import {rollingMotion} from './drivingViews.js'
 import {WheelExposure,wheelLight} from './wheelExposure.js'
 import {FrameHistory,temporal,containsCar,shutterTime} from './temporal.js'
 import {Mist,scatter,atmosphericLight} from './mist.js'
@@ -264,7 +265,7 @@ export class Optics{
     const width=Math.round(x*fraction),height=Math.round(y*fraction)
     // Accumulate at the output resolution. Droplets and tyre spray use
     // this same texture as their undistorted background and depth test.
-    this.frames.start(camera,mode,x,y,car,reset,width,height)
+    this.frames.start(camera,mode,x,y,car,reset,width,height,rollingMotion(vehicle?.speed))
     this.sceneBuffer.setSize(width,height)
     this.shading.setSize(Math.ceil(x/2),Math.ceil(y/2))
     clipBuffer(this.sceneBuffer,band,.054)

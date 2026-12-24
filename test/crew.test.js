@@ -35,6 +35,21 @@ cab.update(stage)
 
 const near=(x,target,tol=1e-6)=>assert.ok(Math.abs(x-target)<=tol,`${x} vs ${target}`)
 
+test('both onboard views keep the dash steady at idle while still transmitting impacts',()=>{
+  const wheel=by('Dacia steering wheel')
+  for(const shoulder of [false,true]){
+    const position=(time,extra={})=>{
+      cab.update({...stage,shoulder,time,rpm:950,shake:1,...extra})
+      return wheel.getWorldPosition(new V())
+    }
+    const start=position(0)
+    for(let i=1;i<=12;i++)near(start.distanceTo(position(i/60)),0,1e-10)
+    assert.ok(start.distanceTo(position(.1,{shakeSpeed:.3}))>.0005)
+    assert.ok(start.distanceTo(position(.1,{speed:25}))>.00001)
+  }
+  cab.update(stage)
+})
+
 test('the two onboard views share the same wheel angle, hand contacts and gear lever',()=>{
   const wheel=by('Dacia steering wheel')
   const glove=by('Right driving glove')
@@ -196,10 +211,13 @@ test('the 1410, 1100 S and Papuc instruments follow their own rigs, fuel capacit
       const v=new Vehicle(stages[0],car.dynamics)
       const full=car.dynamics.loads.tank.capacity
       const state={...v.view,track:v.track,s:0,occupied:true,speed:key==='eleven'?80:90,
-        time:52,steeringAngle:.61,shoulder:true,fourWheelDrive:true,litres:full/2}
+        time:52,steeringAngle:.61,shoulder:true,fourWheelDrive:true,litres:full/2,roll:0}
       cockpit.update(state)
       near(byName('Dacia steering wheel').rotation.z,-.61)
       near(byName('fuel pointer').rotation.z,-Math.PI)
+      cockpit.update({...state,roll:.1})
+      assert.ok(byName('fuel pointer').rotation.z>-Math.PI)
+      cockpit.update(state)
       near(byName('kph pointer').rotation.z,key==='eleven'?0:-Math.PI/360)
       assert.equal(!!byName('rpm pointer'),key==='sport'||!!car.raid)
       assert.equal(!!byName('Shift lamp 1'),!!car.raid)

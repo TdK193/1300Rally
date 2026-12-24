@@ -105,9 +105,11 @@ export class FrameHistory {
     this.position=new T.Vector3()
     this.orientation=new T.Quaternion()
     this.index=0
+    this.shiftX=0
+    this.shiftY=0
     this.mode=-1
   }
-  start(camera,mode,width,height,car,reset=false,sourceWidth=width,sourceHeight=height){
+  start(camera,mode,width,height,car,reset=false,sourceWidth=width,sourceHeight=height,motion=1){
     const u=this.uniforms
     camera.updateMatrixWorld()
     const continuous=!reset&&car===this.lastCar&&mode===this.mode&&this.before.width===width&&this.before.height===height&&
@@ -116,17 +118,18 @@ export class FrameHistory {
     u.seeCar.value=!!car
     if(car?.userData.shutterBounds)u.bodyBounds.value.copy(car.userData.shutterBounds)
     else u.bodyBounds.value.set(.926,1.53,-2.21,2.31)
-    const [oldX,oldY]=offsets[this.index]
-    this.index=continuous?(this.index+1)%offsets.length:0
-    const [dx,dy]=offsets[this.index]
-    u.shutterJitter.value.set(oldX/(this.sourceWidth||width)-dx/sourceWidth,
-      oldY/(this.sourceHeight||height)-dy/sourceHeight)
-    this.sourceWidth=sourceWidth
-    this.sourceHeight=sourceHeight
+    // The sample radius and render resolution can both change on a single
+    // frame. Remove the actual lens displacement from the motion vectors.
+    this.index=continuous&&motion>0?(this.index+1)%offsets.length:0
+    const [x,y]=offsets[this.index]
+    const dx=motion*x/sourceWidth,dy=motion*y/sourceHeight
+    u.shutterJitter.value.set(continuous?this.shiftX-dx:0,continuous?this.shiftY-dy:0)
+    this.shiftX=dx
+    this.shiftY=dy
     u.reconstruction.value=1-sourceWidth/width
     this.lens.copy(camera.projectionMatrix)
-    camera.projectionMatrix.elements[8]+=2*dx/sourceWidth
-    camera.projectionMatrix.elements[9]+=2*dy/sourceHeight
+    camera.projectionMatrix.elements[8]+=2*dx
+    camera.projectionMatrix.elements[9]+=2*dy
     camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert()
     this.before.setSize(width,height)
     this.after.setSize(width,height)

@@ -2,6 +2,7 @@ import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {Matrix4,Object3D,PerspectiveCamera,Vector4} from 'three'
 import {FrameHistory} from '../src/temporal.js'
+import {rollingMotion} from '../src/drivingViews.js'
 
 const near=(x,y)=>assert.ok(Math.abs(x-y)<1e-8, x+' does not match '+y)
 const check=(x,y)=>x.toArray().forEach((a,i)=>near(a,y.toArray()[i]))
@@ -14,6 +15,33 @@ function setup(){
   car.updateMatrixWorld()
   return {camera,car,frames:new FrameHistory()}
 }
+
+test('a stopped car keeps a centred lens through rest, launch, braking and reverse',()=>{
+  const {camera,car,frames}=setup()
+  const lens=camera.projectionMatrix.clone()
+  assert.equal(rollingMotion(),0)
+  assert.equal(rollingMotion(.2),0)
+  near(rollingMotion(-3.4),.5)
+  assert.equal(rollingMotion(7),1)
+  for(const mode of [0,1,2,3]){
+    const body=mode===0||mode===3?null:car
+    let prevX=0,prevY=0
+    for(const speed of [0,0,1,3.4,8,-8,-2,0,...Array(12).fill(0)]){
+      const source=speed>2?960:1280
+      frames.start(camera,mode,1280,720,body,false,source,source*9/16,rollingMotion(speed))
+      const [x,y]=[8,9].map(i=>(camera.projectionMatrix.elements[i]-lens.elements[i])*.5)
+      const delta=frames.uniforms.shutterJitter.value
+      near(delta.x,prevX-x)
+      near(delta.y,prevY-y)
+      if(speed===0)assert.ok(camera.projectionMatrix.equals(lens))
+      else assert.ok(Math.hypot(x,y)>0)
+      frames.complete(camera,mode,body)
+      prevX=x
+      prevY=y
+    }
+  }
+  frames.dispose()
+})
 
 test('the shutter restores the asymmetric lens and cuts history when a viewpoint changes',()=>{
   const {camera,car,frames}=setup()

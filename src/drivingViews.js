@@ -3,6 +3,14 @@
 export const views=['Cockpit','Hood','Chase','Shoulder']
 export const shoulderView=3
 export const insideMode=mode=>mode===shoulderView?0:mode
+
+// Keep the lens and cabin steady at rest. Fade motion back in smoothly
+// over the first few km/h, in either direction, without gating impacts.
+export function rollingMotion(speed=0){
+  const t=Math.min(1,Math.max(0,(Math.abs(speed)-.4)/6))
+  return t*t*(3-2*t)
+}
+
 export function selectView(code,current){
   if(code==='KeyC')return (current+1)%views.length
   if(/^Digit[1-4]$/.test(code))return +code.at(-1)-1

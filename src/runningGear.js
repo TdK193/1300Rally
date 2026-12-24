@@ -84,6 +84,56 @@ export function supportForce(travel,velocity,axle,k){
   return axle.spring*travel+damper+stop*(58000+stop*3100000)+limit*(83700-limit*2400000)+leaf
 }
 
+const tyreRate=(t,k)=>k.tyreRate*(.54+.46*t.pressureRatio)
+const wheelLoss=t=>(t.flat||0)*(.047+.004*Math.cos(t.spin*2))
+  +(t.rim||0)*.012*(1-Math.cos(t.spin))+.038*(t.armLoss||0)**3
+
+// Place a newly aligned car on its four contact patches before the first
+// frame. At rest the only load above static preload is a diagonal pair
+// opposed by the other diagonal. Solve that twist using the compliance
+// of the tyre, spring and anti-roll bar, leaving a plane under the body.
+export function settleRide(v,p){
+  const c=v.spec,k=c.suspension||touring,r=v.ride
+  const hubs=v.wheelDrop
+  const compliance=v.tyres.map((t,i)=>{
+    const axle=t.front?k.front:k.rear
+    hubs[i]=t.road-wheelLoss(t)
+    return 1/tyreRate(t,k)+1/(axle.spring+2*axle.bar)
+  })
+  const twist=(hubs[0]+hubs[3]-hubs[1]-hubs[2])/compliance.reduce((a,b)=>a+b)
+  const body=v.tyres.map((t,i)=>{
+    const load=i===0||i===3?twist:-twist
+    const mount=hubs[i]-load*compliance[i]
+    hubs[i]-=load/tyreRate(t,k)
+    t.spring=mount
+    t.compression=hubs[i]-mount
+    t.restLoad=.5*c.mass*9.81*(t.front?c.frontShare:1-c.frontShare)
+    t.vertical=t.peakLoad=t.restLoad+load
+    return mount
+  })
+  const front=(body[0]+body[2])*.5,rear=(body[1]+body[3])*.5
+  v.heave=(front+rear)*.5
+  r.height=front*r.share+rear*(1-r.share)
+  v.pitch=r.pitch=(front-rear)/c.wheelbase
+  v.roll=r.roll=(body[0]-body[2])/c.track
+  // Match the zero-speed road-frame accelerations returned by tyreForces.
+  v.ax=r.ax=-9.81*p.slope
+  v.ay=r.ay=-9.81*p.bank
+  alignWheels(v,k)
+}
+
+function alignWheels(v,k){
+  const r=v.ride
+  const beamTilt=Math.atan2(v.wheelDrop[3]-v.wheelDrop[1],v.spec.track)
+  for(const t of v.tyres){
+    t.normal=t.vertical/t.restLoad
+    const rear=k.swingLength?
+      -r.roll+t.side*(k.rearStatic+Math.asin(clamp(t.compression/k.swingLength,-.29,.29))):beamTilt
+    t.camber=(t.front?clamp(-r.roll+t.side*k.camberGain*t.compression,-.19,.19):rear)+(t.bent||0)
+    t.lastRoad=t.road
+  }
+}
+
 // Solve the seven vertical degrees of freedom together. Ground forces can
 // only push a tyre. A wheel which leaves the ground still spins and the
 // damper slows its extension until it touches down again.
@@ -131,9 +181,8 @@ export function solveRide(v,p,dt){
       lift+=force
       t.linkForce=force
       pitch+=t.lever*force
-      const height=t.lastRoad+t.bedRate*h*j-(t.flat||0)*(.047+.004*Math.cos(t.spin*2))
-        -(t.rim||0)*.012*(1-Math.cos(t.spin))-.038*(t.armLoss||0)**3
-      const reaction=t.restLoad+(height-hubs[i])*k.tyreRate*(.54+.46*t.pressureRatio)
+      const height=t.lastRoad+t.bedRate*h*j-wheelLoss(t)
+      const reaction=t.restLoad+(height-hubs[i])*tyreRate(t,k)
       const load=reaction<=0?0:Math.max(0,reaction+clamp((t.bedRate-t.velocity)*287,-1020,1020))
       t.vertical+=load/n
       t.peakLoad=Math.max(t.peakLoad,load)
@@ -159,14 +208,7 @@ export function solveRide(v,p,dt){
       hubs[i]+=h*t.velocity
     }
   }
-  const beamTilt=Math.atan2(hubs[3]-hubs[1],B)
-  for(const t of wheels){
-    t.normal=t.vertical/t.restLoad
-    const rear=k.swingLength?
-      -r.roll+t.side*(k.rearStatic+Math.asin(clamp(t.compression/k.swingLength,-.29,.29))):beamTilt
-    t.camber=(t.front?clamp(-r.roll+t.side*k.camberGain*t.compression,-.19,.19):rear)+(t.bent||0)
-    t.lastRoad=t.road
-  }
+  alignWheels(v,k)
   // Keep the low-frequency attitude and short impacts separately available
   // to cameras. Their sum is exactly the integrated body orientation.
   const blend=1-Math.exp(-dt*8.6)

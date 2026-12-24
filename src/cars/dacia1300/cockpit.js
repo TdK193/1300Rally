@@ -13,7 +13,7 @@ import { lowerCabin } from './cabLower.js'
 import { wiperAssembly,pane } from './linkage.js'
 import { exposure } from './exposure.js'
 import { rainOnGlass } from './beads.js'
-import { perch } from '../../drivingViews.js'
+import { perch, rollingMotion } from '../../drivingViews.js'
 import { driver } from './driver.js'
 
 /** Dedicated near-field pass with a matching road-view projection. */
@@ -75,7 +75,7 @@ export function createCockpit(entry) {
     }=view
     if (aspect !== camera.aspect||shoulder!==mounted) resize(aspect,shoulder)
     camera.rotation.set(shoulder?-mount.pitch:-.043,shoulder?-mount.yaw:-look,0,'YXZ')
-    const vib = (.00011 + throttle * .00029) * Math.min(1, rpm / 850)
+    const vib = (.00011 + throttle * .00029) * Math.min(1, rpm / 850) * rollingMotion(speed)
     cabin.position.x = THREE.MathUtils.clamp(roll * .12, -.014, .014) * shake
     cabin.position.y = (THREE.MathUtils.clamp(heave * .21 + shakeSpeed*.018, -.013, .013) + Math.sin(time * 117) * vib) * shake
     cabin.position.z = (.004 * brake - .002 * throttle - .0013*forward) * shake

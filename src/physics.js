@@ -15,7 +15,7 @@ import {localWeather} from './climate.js'
 import {damageSites,coverAt,roadWetness} from './surface.js'
 import {newTyres,followRoad} from './suspension.js'
 import {railSections,resolveVerge} from './edges.js'
-import {rideState} from './runningGear.js'
+import {rideState,settleRide} from './runningGear.js'
 import {steeringRatio,steerRack,rackLoad} from './rack.js'
 import {tyreForces} from './tyres.js'
 import {stageMotor} from './driveline.js'
@@ -61,7 +61,11 @@ export class Vehicle {
       impactCount:0,contactSurface:null,hitSide:0,scrape:0,handbrake:false,
       kickRoll:0,kickPitch:0,rollRate:0,pitchRate:0,odometer:this.odometer||0})
     conditionStep(this,0)
-    if(this.track.points)followRoad(this,this.track.sample(s),0)
+    if(this.track.points){
+      const p=this.track.sample(s)
+      followRoad(this,p,0)
+      settleRide(this,p)
+    }
   }
   get speed(){return (this.excursion?.velocity.length()??Math.hypot(this.u,this.v))*3.6}
   get cover(){return coverAt(this.track,this.s)}

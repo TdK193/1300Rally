@@ -1,3 +1,4 @@
+import {settleRide} from './runningGear.js'
 import {newSystems,checkFrame,loadUpright,loadBody,loosePanels,runSystems,failureWarning,wheelPositions} from './failures.js'
 import {clamp} from './stages.js'
 import {smooth} from './surface.js'
@@ -196,6 +197,7 @@ export function enterLeg(v,report){
     t.pressureRatio=t.pressure/t.nominal
   }
   conditionStep(v,0)
+  if(v.track.points)settleRide(v,v.track.sample(v.s))
 }
 
 export function estimate(c){
