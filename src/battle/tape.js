@@ -1,4 +1,5 @@
 import {clamp} from '../stages.js'
+import {exitTime} from '../parts.js'
 import {ticksPerSecond as hz,checkpointIndex,sameControls,sampleLine} from '../replay.js'
 import {fieldSize} from './classification.js'
 import {forkBattle} from './fork.js'
@@ -148,7 +149,7 @@ class BattleReel{
     this.decision=tape.sealed?race.time:Infinity
     this.start=tape.start
     const exit=this.entries[seat].outAt
-    this.tick=seat&&exit!=null&&this.decision-exit>=1.1?Math.min(tape.tick,Math.round((exit+1.55)*hz)):tape.tick
+    this.tick=seat&&exit!=null&&this.decision-exit>=exitTime?Math.min(tape.tick,Math.round((exit+1.55)*hz)):tape.tick
     this.available=(this.tick-this.start)/hz
     this.trace=tape.lines[seat]
     this.cuts=tape.cuts[seat].filter(t=>t<this.tick)
@@ -157,7 +158,7 @@ class BattleReel{
   }
   sample(tick,seat=this.seat){
     const exit=this.entries[seat].outAt
-    if(exit!=null&&seat!==this.seat&&Math.min(tick/hz,this.decision)-exit>=1.1)return null
+    if(exit!=null&&seat!==this.seat&&Math.min(tick/hz,this.decision)-exit>=exitTime)return null
     return sampleLine(this.battle.lines[seat],tick)
   }
   reader(){return new SeatReader(this)}

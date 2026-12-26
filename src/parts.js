@@ -5,15 +5,23 @@ export const parts={
   wheels:[128,256,512,1024]
 }
 
-// Keep the cars in a finish shot solid for the same interval they remain
-// visible in the field. During a live lap a reset is still non-solid.
+// A retirement ends scoring immediately. The shell still has momentum
+// and occupies the road until its last visible frame.
+export const exitHold=.12,exitFade=.98,exitTime=exitHold+exitFade
+
+export function onCourse(entry){
+  return entry.status==='racing'||entry.outAt!=null&&entry.vehicle.elapsed-entry.outAt<exitTime
+}
+
+// A finish shot freezes visibility at the decision, even as time
+// continues to advance for the wrecks and their loose parts.
 export function visibleAtCut(entry,time){
-  return entry.outAt===null||!entry.index||time-entry.outAt<1.1
+  return entry.outAt===null||!entry.index||time-entry.outAt<exitTime
 }
 
 export function contactsParts(entry,own,decisionTime){
   const car=entry.vehicle
   if(entry.recoveryUntil>car.elapsed)return false
   if(decisionTime!=null)return visibleAtCut(entry,decisionTime)
-  return entry.status==='racing'||own&&(!entry.index||car.elapsed-entry.outAt<1.1)
+  return onCourse(entry)||own&&!entry.index
 }

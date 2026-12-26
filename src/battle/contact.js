@@ -4,7 +4,7 @@ import {wrapStation} from '../offroad.js'
 import {moveDebris} from '../debris.js'
 import {scatter} from '../scatter.js'
 import {strike} from '../damage.js'
-import {visibleAtCut} from '../parts.js'
+import {visibleAtCut,onCourse} from '../parts.js'
 export {visibleAtCut}
 
 // Signed progress even for a bump backwards over the timing stripe.
@@ -55,7 +55,7 @@ export function recoverOnTrack(entry,entries){
   if(v.condition.failure||entry.status!=='racing'||entry.recoveryUntil>v.elapsed)return false
   const side=Math.sign(v.offset)||1,edge=v.track.width*.5-v.spec.halfWidth-.56
   const station=entry.missedGate?wrapStation(v.track,entry.distance):v.excursion?.station??v.s
-  const obstacles=entries.filter(e=>e!==entry&&e.status==='racing').map(e=>recoveryObstacle(e,v.track,station))
+  const obstacles=entries.filter(e=>e!==entry&&onCourse(e)).map(e=>recoveryObstacle(e,v.track,station))
   for(const lane of [side*edge,-side*edge,0]){
     const blocked=obstacles.some(({ds,offset,radius,closing,across})=>{
       const buffer=radius+v.spec.halfWidth+.42
@@ -262,7 +262,7 @@ function collide(a,b,onHit){
     }
     const hitA=impulse(a,ra,j,k,closing,along)
     const hitB=impulse(b,rb,j,k,closing,along)
-    if(hitA||hitB)onHit?.(a.entry,b.entry,closing)
+    if((hitA||hitB)&&a.entry.status==='racing'&&b.entry.status==='racing')onHit?.(a.entry,b.entry,closing)
   }
   const correction=(depth+.0005)/inverseMass
   displace(a,nx*correction*a.m,nz*correction*a.m)
@@ -279,7 +279,7 @@ function slipstream(a,bodies,blend,dt){
   let wake=0,spray=0,strongest=0,wet=false,sideHit=0
   if(a.v.u>9&&!a.v.excursion)for(let i=0;i<bodies.length;i++){
     const b=bodies[i]
-    if(b===a||b.v.u<9||b.v.excursion||a.co*b.co+a.si*b.si<.95)continue
+    if(b===a||b.entry.status!=='racing'||b.v.u<9||b.v.excursion||a.co*b.co+a.si*b.si<.95)continue
     const dx=b.x-a.x,dz=b.z-a.z
     const gap=dx*b.si-dz*b.co-a.b-b.b
     if(gap<-.2||gap>25)continue
@@ -321,15 +321,15 @@ export function resolveContacts(entries,dt,onHit){
   const {bodies,vehicles}=frame(entries)
   let count=0
   for(const e of entries){
-    if(e.status!=='racing')continue
-    if(e.vehicle.excursion?.stranded)recoverOnTrack(e,entries)
+    if(!onCourse(e))continue
+    if(e.status==='racing'&&e.vehicle.excursion?.stranded)recoverOnTrack(e,entries)
     bodies[count]=pose(e,bodies[count])
     vehicles[count++]=e.vehicle
   }
   bodies.length=vehicles.length=count
   if(!count)return
   const blend=1-Math.exp(-dt*11)
-  for(let i=0;i<count;i++)slipstream(bodies[i],bodies,blend,dt)
+  for(let i=0;i<count;i++)if(bodies[i].entry.status==='racing')slipstream(bodies[i],bodies,blend,dt)
   solve(bodies,onHit)
   if(vehicles[0].sharedWorld)moveBattleWorld(vehicles,dt)
 }
@@ -346,9 +346,6 @@ export function resolveRunOut(entries,decisionTime){
   }
   bodies.length=count
   solve(bodies)
-  // An impact can push a stopped car off its mark. Keep the engine
-  // failure but let the tyre solver bring the chassis back to a halt.
-  for(const {v} of bodies)if(v.retired&&!v.excursion&&v.speed>1.6)v.condition.still=0
 }
 function solve(bodies,onHit){
   // Several passes transmit the shove through a three-wide squeeze.
@@ -359,6 +356,9 @@ function solve(bodies,onHit){
     }
     if(!contacts||bodies.length===2)break
   }
+  // An impact can push a stopped car off its mark. Keep the engine
+  // failure but let the tyre solver bring the chassis back to a halt.
+  for(const {v} of bodies)if(v.retired&&!v.excursion&&v.speed>1.6)v.condition.still=0
 }
 
 export function moveBattleWorld(vehicles,dt){

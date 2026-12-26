@@ -1,4 +1,5 @@
 import {waterLayer} from '../world/wetMirror.js'
+import {exitHold,exitFade} from '../parts.js'
 import {Vector3} from 'three'
 import {placeCar} from '../photography.js'
 import {clamp} from '../stages.js'
@@ -66,7 +67,7 @@ export class Pack{
       const metres=root.position.distanceTo(view.cam.position)
       const limit=view.quality==='low'?145:224
       const edge=clamp((metres-limit+28)/28,0,1)
-      const gone=e.outAt===null?0:clamp((this.race.time-e.outAt-.12)/.98,0,1)
+      const gone=e.outAt===null?0:clamp((this.race.time-e.outAt-exitHold)/exitFade,0,1)
       const out=Math.max(gone,edge*edge*(3-2*edge))
       root.visible=out<1
       if(!root.visible){

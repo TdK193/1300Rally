@@ -8,8 +8,30 @@ import {stagePoint} from '../src/stages.js'
 import {battleTracks} from '../src/battle/tracks.js'
 import {battleCars} from '../src/battle/cars.js'
 import {resolveContacts} from '../src/battle/contact.js'
+import {exitTime} from '../src/parts.js'
 
 const car=(track,i=0)=>new Vehicle(track,battleCars[i].dynamics)
+
+test('a fading shell still takes a push without scoring or towing, then leaves the road',()=>{
+  for(const status of ['eliminated','retired']){
+    const entries=[0,1].map(index=>({index,status:index?status:'racing',outAt:index?1:null,
+      recoveryUntil:0,vehicle:car(battleTracks[1])}))
+    const [a,b]=entries.map(e=>e.vehicle)
+    const hit=()=>assert.fail('an eliminated driver cannot earn a contact')
+    a.recover(10);b.recover(17)
+    a.elapsed=b.elapsed=1.12;a.u=23;b.u=16
+    resolveContacts(entries,stepSize,hit)
+    assert.equal(a.draft,0)
+    b.recover(13);b.elapsed=a.elapsed=1+exitTime-stepSize
+    resolveContacts(entries,stepSize,hit)
+    assert.ok(b.u>0)
+    a.recover(10);b.recover(13);a.u=23
+    a.elapsed=b.elapsed=1+exitTime+stepSize
+    resolveContacts(entries,stepSize,hit)
+    assert.equal(b.u,0)
+    assert.equal(a.u,23)
+  }
+})
 
 test('circuit samples remain independent when projecting the verge across a lap',()=>{
   for(const track of battleTracks){

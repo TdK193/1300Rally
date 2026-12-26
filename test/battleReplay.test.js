@@ -10,6 +10,44 @@ import {ticksPerSecond as hz,replayReader} from '../src/replay.js'
 import {build} from './stageWorld.js'
 
 const state=({hit,onHit,...simulation})=>simulation
+
+test('a Papuc cannot pass through a spinning 1100 S as it loses a wheel and retires',()=>{
+  const race=new BattleRace({track:battleTracks[1],car:battleCars[7],seed:577,difficulty:2})
+  const tape=new BattleTape(),target=race.entries[5]
+  for(let i=0;i<360;i++)race.stage(.85,1/hz,3-i/hz)
+  // The pickup reaches the crossing car just as the rear swings round.
+  const marks=[[11,-1.85,41],[3,-3.15,27],[-4,3,28],[56,1,25],[-12,-1,30],[37,1.4,5]]
+  for(const entry of race.entries){
+    const [s,x,u]=marks[entry.index],v=entry.vehicle
+    v.recover(s,x)
+    v.u=u;v.gas=.8;v.rpm=u>20?4950:2740;v.gear=u>30?4:u>17?3:1
+    entry.station=v.s
+    entry.distance=s<0?s:s-50
+  }
+  target.vehicle.yaw=-1.57
+  target.vehicle.rate=1.3
+  const result=e=>[e.place,e.reason,e.distance,e.contacts,e.outAt]
+  const poses=r=>[r.entries[0],r.entries[5]].map(({vehicle:v})=>[v.s,v.offset,v.yaw,v.condition.missing])
+  const frames=[]
+  let decision
+  for(let tick=0;tick<192;tick++){
+    tape.advance(race,{...neutralInput(),analog:true,gas:tick<76?1:.1},{sensitivity:1,transmission:'automatic'})
+    if(target.status!=='retired')continue
+    decision??=result(target)
+    assert.deepEqual(result(target),decision)
+    // On this straight both axle midpoints stay over three metres apart.
+    // A non-solid 1100 would fall behind the pickup within half a second.
+    assert.ok(target.vehicle.s-race.player.vehicle.s>3,'overlap at tick '+race.tick)
+    frames.push([race.tick,poses(race)])
+  }
+  assert.ok(frames.length>100)
+  assert.equal(target.vehicle.condition.shed.length,1)
+  assert.equal(race.active,5)
+  const reader=new BattleReader(tape)
+  for(const [tick,at] of frames)assert.deepEqual(poses(reader.atTick(tick)),at)
+  assert.deepEqual(poses(reader.atTick(frames[0][0])),frames[0][1])
+})
+
 for(const track of battleTracks){
   test(track.name+' battle transport reproduces driving, impact, visibility, recovery and six independent camera seats',()=>{
     const race=new BattleRace({track,course:build(track).course,car:battleCars[6],seed:324})
