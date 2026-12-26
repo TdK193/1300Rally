@@ -11,6 +11,7 @@
 //   apuseni   {at:[159,4.1,1,38,.4,.56,168],offset:.6}
 //   bicaz     {at:[412,-2.6,1,38,.62,.55,403],offset:.6,lights:true}
 //   dobrogea  {at:[112,3.2,.95,40,.62,.55,102.5],offset:-.5,speed:20,frames:60}
+//   transalpina {at:[2268,-3.6,.9,43,.66,.51,2277],offset:.55,speed:17,frames:22,lights:true}
 // Does not read or write player settings or times.
 import {RallyRenderer} from '../src/render.js'
 import {TripodShot} from '../src/photography.js'

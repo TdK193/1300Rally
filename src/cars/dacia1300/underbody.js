@@ -25,19 +25,29 @@ function stampFloor(b,paint){
     const ribs=depth*(.012+.012*smooth((stiffener+.42)/1.12))
     return .246+.092*tunnel+.014*pan-ribs+.062*smooth((-z-.58)/.28)+.098*smooth((z-.58)/.32)
   }
+  // The wheelhouse returns at ±.8715 m. Tuck both outboard corners
+  // behind it, keeping the tunnel and pedal well at full length. The
+  // bulkhead used to stick into the arch above the flap on a side hit.
+  const relieve=(x,z)=>{
+    const out=smooth((Math.abs(x)-.322)/.099)
+    return z+out*(.081*smooth((-z-.68)/.228)-.079*smooth((z-.68)/.232))
+  }
   const ends=seq(66,-.899,.912)
   b.grid(paint,140,ends,(u,z)=>{
     const x=(u-.5)*1.414
-    return [x,profile(x,z),z]
+    return [x,profile(x,z),relieve(x,z)]
   })
-  b.grid(paint,22,[[-.91,.307],[-.834,.326],[-.798,.406],[-.681,.528],[-.659,.701]],(u,[z,y])=>[(u-.5)*1.15,y,z])
+  b.grid(paint,22,[[-.91,.307],[-.834,.326],[-.798,.406],[-.681,.528],[-.659,.701]],(u,[z,y])=>{
+    const x=(u-.5)*1.15
+    return [x,y,relieve(x,z)]
+  })
   b.grid(paint,22,[[.878,.334],[.943,.408],[1.013,.456],[1.338,.456],[1.453,.416],
     [1.667,.402],[1.812,.392],[1.913,.386],[1.973,.383],[2.035,.382],[2.068,.43]],
-    (u,[z,y])=>[(u-.5)*1.02,y,z])
+    (u,[z,y])=>[(u-.5)*(.824+.196*smooth((z-1.597)/.21)),y,z])
   for(const s of sides){
     // Outriggers and welded flange on the sill.
-    b.box(shellac,[s*.669,.294,.014],[.136,.098,1.721],.012)
-    b.box(paint,[s*.676,.244,.004],[.084,.018,1.726],.006)
+    b.box(shellac,[s*.669,.294,.004],[.136,.098,1.683],.012)
+    b.box(paint,[s*.676,.244,.004],[.084,.018,1.686],.006)
     b.box(pressed,[s*.709,.234,.007],[.005,.028,1.665])
     for(const z of [-.657,.652]){
       b.box(pressed,[s*.666,.226,z],[.092,.027,.063],.005)
@@ -137,23 +147,15 @@ function exhaust(b,sport){
     b.cyl(casting,[.022,.255,z],.03,.026,'z')
   }
   b.pipe(tail,[[.022,.254,-.09],[.023,.246,.104],[.024,.237,.371],[-.087,.223,.585],[-.224,.211,.794],
-    [-.283,.304,1.01],[-.329,.366,1.213],[-.303,.314,1.409],[-.39,.297,1.554],[-.479,.285,1.662]],r,49,12)
-  // Rolled oval muffler with swaged caps, hanger and open, blackened tail.
-  const oval=(mat,z,r,d)=>b.grid(mat,28,1,(u,t)=>[-.478+Math.sin(u*tau)*r,.278+Math.cos(u*tau)*r*.714,z+(t-.5)*d])
-  oval(tail,1.85,.095,.438)
-  for(const z of [1.631,2.069]){
-    oval(bright,z,.097,.011)
-    b.blob(casting,[-.478,.278,z],[.096,.069,.015],null,24)
-    b.cyl(iron,[-.478,.257,z],r+.014,.049,'z',17)
-  }
+    [-.283,.304,1.01],[-.329,.366,1.213],[-.303,.314,1.409]],r,41,12)
+  // Fixed end of the ball joint and rubber isolators. The entire outlet
+  // and silencer are suspended from here by fitExhaust.
+  b.blob(iron,[-.303,.314,1.409],[r+.008,r+.008,r+.01])
+  b.ring(galvanised,[-.303,.314,1.409],r+.009,.003,'z')
   for(const z of [1.684,2.015]){
-    oval(galvanised,z,.097,.022)
-    b.box(rubber,[-.578,.331,z],[.028,.138,.025],.013)
-    b.rod(iron,[-.573,.286,z],[-.573,.368,z+.018],.008)
+    b.box(rubber,[-.578,.369,z],[.028,.084,.03],.013)
+    b.cyl(iron,[-.578,.394,z],.007,.054,'x',10)
   }
-  b.cyl(tail,[-.478,.251,2.154],r+.009,.205,'z',24)
-  b.cyl(cavity,[-.478,.251,2.258],r+.006,.004,'z',24)
-  b.ring(bright,[-.478,.251,2.257],r+.008,.002,'z',22)
 }
 
 function transaxle(b,sport){

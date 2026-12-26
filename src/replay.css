@@ -67,3 +67,25 @@ body[data-screen="replay"].noFrame .icon{transition:none}
   body[data-screen="replay"] aside:last-child .hint:nth-child(3){display:flex}
 }
 @media(max-width:360px){.replayTime{font-size:.79em}.playback>button:first-child{display:none}}
+.followBattle{
+  position:fixed;top:5.1vh;left:55%;transform:translateX(-50%);display:grid;justify-items:center;
+  gap:.52em;font-size:clamp(13px,min(1.46vw,2.52vh),35px);--paper:var(--white)
+}
+.followBattle .battlePaint{font-size:inherit;gap:.31em}
+.followBattle .battlePaint button{height:1.75em}
+.followBattle button:hover{filter:brightness(1.25)}
+.followBattle button:disabled{opacity:.42}
+.followBattle[aria-busy=true]{cursor:progress;opacity:.65}
+.driverReadout{display:flex;align-items:center;gap:.85em;font:italic 700 .88em/1.2 var(--display);text-transform:uppercase;
+  letter-spacing:.025em;background:#071115c9;color:var(--white);padding:.36em .74em}
+.driverReadout kbd{font:700 .88em/1 Barlow,sans-serif;color:var(--gold);border:0;padding:0}
+@media(max-width:900px){.followBattle{left:58%;font-size:clamp(12px,1.66vw,16px)}}
+@media(max-width:670px),(max-aspect-ratio:1/1){
+  .followBattle{left:auto;right:var(--edge);top:calc(5vh + 47px);transform:none;justify-items:end;font-size:clamp(11px,2.65vw,16px)}
+  .followBattle .battlePaint button{width:2.22em;height:1.85em}
+  .driverReadout{font-size:1.04em}
+}
+@media(max-width:370px){
+  .followBattle{font-size:10px;right:4vw}
+  .followBattle .battlePaint button{width:2em}
+}

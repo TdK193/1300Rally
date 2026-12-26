@@ -16,7 +16,7 @@ test('the opening screen and browser tab share the 1300Rally mark for every entr
     assert.ok(page.includes(c.name))
     assert.ok(page.includes(c.livery.name))
     assert.ok(page.includes('>'+ (livery.year||c.number)+'</b>'))
-    assert.deepEqual([...page.matchAll(/data-act="(.*?)" data-option/g)].map(m=>m[1]),['trial','rally','garage','settings'])
+    assert.deepEqual([...page.matchAll(/data-act="(.*?)" data-option/g)].map(m=>m[1]),['trial','rally','battle','garage','settings'])
   }
   assert.match(controlsFooter('home'),/←.*→/)
 })

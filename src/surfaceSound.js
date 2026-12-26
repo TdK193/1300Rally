@@ -40,7 +40,7 @@ export function tyreVoices(s,clips,start){
       const tail=Math.hypot(v.waterByWheel[2*i],v.waterByWheel[2*i+1])*.707
       const flow=Math.hypot(front.wash,rear.wash)*.707
       const fan=ground*moving*(.38*tail+.62*Math.sqrt(flow))+.89*churn
-      if(pan)set(pan,mic?0:side*(inside?.66:hood?.55:.41),.02)
+      if(pan)set(pan,mic?0:side*(field.across??1)*(inside?.66:hood?.55:.41),.02)
       set(spray.gain,fan*(.21+.38*fast),flow>.05?.012:.108)
       set(spray.rate,(.77+.42*fast+.07*fan)*field.source)
       set(surge.gain,(ground*moving*flow+1.13*churn)*(inside?.59:.51),flow+churn>.03?.008:.074)
@@ -76,10 +76,13 @@ export function tyreVoices(s,clips,start){
     set(locked.rate,field.source*(.86+.25*fast),.046)
 
     const sliding=(v.scrape||0)*moving
-    const steel=v.contactSurface==='steel'
-    set(drag.gain,sliding*(steel?.57:.33),.015)
-    set(drag.rate,field.source*(steel?1.09:v.contactSurface==='rock'?.78:.57)*(.76+.38*fast))
-    set(panel.gain,(sliding*.31+ground*moving*rough*.184)*(inside?1:.45))
+    const steel=v.contactSurface==='steel',c=v.condition
+    const pipe=c?.tail?.scrape||0,grinding=Math.max(pipe,c?.grinding||0)
+    const pitchScale=grinding>sliding?.93+.32*ramp(c?.tail?.speed||speed/3.6,1,25):
+      (steel?1.09:v.contactSurface==='rock'?.78:.57)*(.76+.38*fast)
+    set(drag.gain,Math.max(sliding*(steel?.57:.33),grinding*(inside?.28:.4)*(1-.37*loose)),.015)
+    set(drag.rate,field.source*pitchScale)
+    set(panel.gain,(sliding*.31+ground*moving*rough*.184+pipe*.108)*(inside?1:.45))
     set(panel.rate,field.source)
     set(steam.gain,radiatorPlume(v)*field.vent*(inside?.042:hood?.134:.093),.055)
     set(steam.rate,field.source)

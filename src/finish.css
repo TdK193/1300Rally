@@ -11,11 +11,11 @@ body[data-screen="results"] #footer{bottom:4.2vh;right:var(--edge)}
 .resultScore .resultTime{font-size:min(4.4vw,7.55vh)}
 .resultTag{font-weight:600;font-size:min(1.32vw,2.26vh);color:var(--white)}
 .resultTag b{display:block;font:800 italic 1.49em/1.26 var(--display);font-variant-numeric:tabular-nums}
-/* Keep the actions at the same height when switching from five stages
+/* Keep the actions at the same height when switching from six stages
    to three sectors. Both tables take part in intrinsic sizing. */
 .scoreTables{display:grid;align-items:start;margin:2.28vh 0 2.45vh}
 .scoreTables .splits{grid-area:1/1}
-.splits.legs tbody th{height:3.95vh}
+.splits.legs tbody th{height:3.47vh}
 .splits{width:100%;border-collapse:collapse;text-align:right;font-size:min(1.26vw,2.19vh);font-variant-numeric:tabular-nums}
 .splits tr{border-bottom:1px solid #ffffff36}
 .splits th:first-child{text-align:left}
@@ -64,16 +64,41 @@ body[data-screen="results"] #footer{bottom:4.2vh;right:var(--edge)}
   .resultsPage header p,.resultTag{font-size:clamp(11px,min(3vw,2.08vh),22px)}
   .resultsPage header{margin-bottom:1.06vh}
   .resultScore .resultTime{font-size:min(8.5vw,5.55vh)}
-  .scoreTables{position:fixed;left:var(--edge);right:var(--edge);bottom:26.3vh;margin:0}
+  .scoreTables{position:fixed;left:var(--edge);right:var(--edge);bottom:25.6vh;margin:0}
   .splits{font-size:min(3.2vw,2.12vh)}
   .splits tbody th{height:4.58vh}
-  .splits.legs tbody th{height:3.68vh}
+  .splits.legs tbody th{height:3.12vh}
   .resultsPage .options{position:fixed;left:var(--edge);right:var(--edge);bottom:11.6vh;display:grid;grid-template-columns:repeat(2,1fr);gap:.72vh 2.5vw}
   .resultsPage .options button{min-width:0;width:100%;font-size:min(3.58vw,2.45vh);height:5.7vh}
-  .finishStats{bottom:49.6vh;font-size:min(5.3vw,4.7vh)}
+  .finishStats{bottom:50.2vh;font-size:min(5.3vw,4.7vh)}
   .finishStats small{font-size:.54em}
   body[data-screen=results] #footer .hint{font-size:min(2.71vw,1.76vh)}
 }
 @media(max-width:550px){
   body[data-screen=results] #footer aside:first-child .hint:first-child{display:none}
+}
+.legWeather{
+  position:fixed;right:var(--edge);top:15vh;
+  display:grid;grid-template-columns:1fr max-content;align-items:center;
+  gap:.28em 1.16em;text-align:right;font-size:clamp(11px,min(1.16vw,2.1vh),25px);
+  text-shadow:0 2px 6px #000b
+}
+.legWeather:before{
+  content:'';position:absolute;inset:-1.6em -1em -1.6em -4em;z-index:-1;
+  background:radial-gradient(ellipse at 63% 50%,#081217b8 24%,transparent 68%)
+}
+.legWeather>span:first-child{font-weight:750}
+.legWeather>span:last-child{font-weight:600;color:#eeeede}
+.legWeather .forecastChoice{grid-row:1/3;grid-column:2;font-size:inherit;width:15.5em}
+@media(max-aspect-ratio:1.3/1){
+  .legWeather{grid-template-columns:auto;text-align:center;gap:.45em;font-size:min(1.61vw,1.9vh)}
+  .legWeather .forecastChoice{grid-row:2;grid-column:1}
+}
+@media(max-aspect-ratio:1.01/1){
+  .legWeather{top:29vh;font-size:2.55vw;right:var(--edge)}
+  .legWeather .forecastChoice{height:4.55vh}
+}
+@media(max-width:550px){
+  body[data-screen=results] #footer:has([data-act=details]) aside:first-child{display:none}
+  body[data-screen=results] #footer:has([data-act=details]) aside:last-child{width:100%;justify-content:space-between}
 }

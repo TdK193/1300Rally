@@ -20,6 +20,7 @@ export class DropField {
     this.rand=random(17661)
     this.rain=rain
     this.emission=0
+    this.pump=0
     this.tail=0
     this.turns=0
     this.clock=0
@@ -46,7 +47,21 @@ export class DropField {
     if(initial&&(drop.left>=rest&&drop.left<=limit||drop.right>=rest&&drop.right<=limit)&&rand()<.66)
       drop.radius=0
   }
-  tick(dt,b,speed,lateral,cover){
+  jet(time,speed){
+    const r=this.rand,drop=this.drops[this.tail]
+    this.tail=(this.tail+1)%capacity
+    const side=r()<.5?-1:1,depth=Math.min(1,time*9)
+    const y=depth*(.34+.20*r()+Math.min(.08,Math.abs(speed)*.0014))
+    drop.x=.34+side*(.318-.083*depth)+y*(r()-.5)*.51+.009*Math.sin(time*98.)
+    drop.y=.07+y*(.57+.43*Math.sqrt(r()))
+    drop.seed=r()
+    drop.radius=.0018+.0056*r()**1.8
+    drop.velocity=.27*r()
+    drop.drift=(r()-.5)*.17
+    drop.age=0;drop.life=1.6+r()*3.4
+    this.angles(drop)
+  }
+  tick(dt,b,speed,lateral,cover,rinse=30){
     const arc=wipedInterval(this.turns,b,this.arc)
     const wiping=this.turns!==b
     this.turns=b
@@ -91,18 +106,23 @@ export class DropField {
     }
     this.emission+=dt*this.rain*(1-cover)*(515+Math.min(130,speed)*8.5)
     while(this.emission>=1){this.spawn(false);this.emission--}
+    if(rinse>=0&&rinse<.6){
+      this.pump+=dt*2320
+      while(this.pump>=1){this.jet(rinse,speed);this.pump--}
+    }
   }
-  advance(rain,clock,sweep,speed,lateral,cover=0){
-    if(rain!==this.rain||clock<this.clock||sweep<this.turns||clock-this.clock>1.8){
+  advance(rain,clock,sweep,speed,lateral,cover=0,washAt=-30){
+    if((!this.clock&&rain!==this.rain)||clock<this.clock||sweep<this.turns||clock-this.clock>1.8){
       this.initialize(rain,cover)
       this.clock=Math.max(0,clock-.48)
       this.turns=Math.max(0,sweep-.48)
     }
+    this.rain=rain
     const dt=clock-this.clock
     if(dt===0&&this.turns===sweep)return
     const steps=Math.max(1,Math.ceil(dt*28))
     const turn=this.turns,interval=(sweep-turn)/steps
-    for(let i=0;i<steps;i++)this.tick(dt/steps,turn+(i+1)*interval,speed,lateral,cover)
+    for(let i=0;i<steps;i++)this.tick(dt/steps,turn+(i+1)*interval,speed,lateral,cover,this.clock+(i+1)*dt/steps-washAt)
     this.clock=clock
   }
 }
@@ -188,13 +208,15 @@ export function rainOnGlass(cabin){
   mesh.renderOrder=3
   mesh.name='Rain on windscreen'
   cabin.add(mesh)
-  return function update(rain,clock,sweep,speed,lateral,background,cover){
-    mesh.visible=rain>.01
+  return function update(rain,clock,sweep,speed,lateral,background,cover,washAt=-30){
+    if(rain>.001)field.lastShower=clock
+    mesh.visible=(clock<=(field.lastShower??-60)+12&&clock>=(field.lastShower??-60))||
+      clock>=washAt&&clock<=washAt+5.6
     if(!mesh.visible)return
     uniforms.refractRoad.value=!!background
     uniforms.road.value=background?.texture??null
     if(background)uniforms.texel.value.set(1/background.width,1/background.height)
-    field.advance(rain,clock,sweep,speed,lateral,cover)
+    field.advance(rain,clock,sweep,speed,lateral,cover,washAt)
     let n=0
     for(const d of field.drops){
       if(!d.radius)continue

@@ -2,6 +2,7 @@ import * as T from 'three'
 import {batch,material,texture,seq,pi,tau} from './extSurface.js'
 import {breakHinge} from './breakProfile.js'
 import {luggageFinish} from './cargoSurfaces.js'
+import {pressParts} from './deformation.js'
 
 const axis=new T.Vector3(1,0,0),up=new T.Vector3(0,1,0)
 const pivot=new T.Vector3(...breakHinge)
@@ -21,7 +22,7 @@ function telescopes(group,m){
     piston:tube('Liftgate piston',.006,m.chrome)
   })
   const delta=new T.Vector3()
-  return angle=>{
+  return (angle,gone)=>{
     for(const {fixed,pin,barrel,sleeve,piston} of rods){
       delta.copy(pin).applyAxisAngle(axis,angle).add(pivot).sub(fixed)
       const length=delta.length()
@@ -30,6 +31,7 @@ function telescopes(group,m){
       // to fit in the 303 mm barrel with overlap when fully extended.
       const centre=(length+.303)*.5
       for(const [part,start,end] of [[barrel,0,.303],[sleeve,.302,centre],[piston,centre-.001,length]]){
+        part.visible=!gone
         part.position.copy(fixed).addScaledVector(delta,(start+end)*.5)
         part.scale.y=end-start
         part.quaternion.setFromUnitVectors(up,delta)
@@ -51,15 +53,17 @@ function trimBay(b,m){
   }
   // Reinforced swages in the wheel tubs and stainless protection on the sill.
   for(const s of [-1,1]){
-    for(let i=0;i<6;i++)b.box(m.seat,[s*.499,.606,1.046+i*.088],[.012,.102,.018],.005)
+    for(let i=0;i<6;i++)b.box(m.seat,[s*.441,.611,1.046+i*.088],[.012,.094,.018],.005)
     b.box(m.rubber,[s*.598,.727,1.788],[.076,.373,.344],.022)
     b.box(m.seat,[s*.557,.724,1.796],[.013,.219,.246],.006)
     for(const z of [1.71,1.882])for(const y of [.644,.806])b.cyl(m.steel,[s*.549,y,z],.005,.006,'x',9)
     b.rod(m.steel,[s*.609,.807,1.948],[s*.581,.802,1.971],.01,8)
     b.blob(m.trim,[s*.581,.802,1.971],[.014,.014,.014])
     for(const z of [1.352,1.899]){
-      b.box(m.steel,[s*.457,.572,z],[.091,.011,.036],.003)
-      b.line(m.trim,[[s*.48,.573,z],[s*.477,.604,z],[s*.444,.604,z],[s*.44,.573,z]],.004,7,9)
+      const x=z<1.6?.377:.457
+      b.box(m.steel,[s*x,.572,z],[.091,.011,.036],.003)
+      b.line(m.trim,[[s*(x+.023),.573,z],[s*(x+.02),.604,z],
+        [s*(x-.013),.604,z],[s*(x-.017),.573,z]],.004,7,9)
     }
   }
   b.box(m.seat,[0,.77,.964],[1.339,.413,.094],.036,[.218,0,0])
@@ -98,9 +102,15 @@ export function fitCargo(shell,boot,m,entry,rim){
   }
   shell.add(cabin);boot.add(panel)
   const move=telescopes(cabin,m)
-  return (angle,inspection)=>{
+  // The latch, lining and folded returns are stamped onto the inner
+  // face of the gate. They leave together, with the same rear crease.
+  const crease=pressParts(panel.children,1,entry)
+  return (angle,inspection,gone=false,condition)=>{
     cabin.visible=panel.visible=!!inspection||Math.abs(angle)>.008
-    if(cabin.visible)move(angle)
+    if(cabin.visible){
+      crease(condition)
+      move(angle,gone)
+    }
   }
 }
 
@@ -130,7 +140,7 @@ function chest(b,m,finish,x,z,label,detail){
   b.box(finish,[x,y,z],[.358,.26,.448],.026)
   b.box(m.rubber,[x,y+.063,z],[.362,.012,.452],.005)
   b.box(finish,[x,y+.099,z],[.362,.068,.452],.016)
-  stencil(b,[x,y+(finish.name==='Stores'?.009:-.041),z+.225],.207,.069,label,detail)
+  if(label)stencil(b,[x,y+(finish.name==='Stores'?.009:-.041),z+.225],.207,.069,label,detail)
   for(const s of [-1,1]){
     const a=x+s*.13
     b.box(m.trim,[a,y+.061,z+.229],[.041,.079,.011],.004)
@@ -319,11 +329,30 @@ function pack(b,m,e){
   if(yellow)tyrePump(b,m,finish)
   if(delta)floatRing(b,m)
   const belt=material('Spare retaining belt',0x28251c,.77,.07)
+  fastenSpare(b,m,belt)
+  return true
+}
+
+function fastenSpare(b,m,belt){
   for(const a of [-1,1]){
     const track=[[-.449,.575],[-.249,.724],[-.18,.754],[.174,.754],[.243,.722],[.346,.576]]
     b.grid(belt,track,1,([dx,y],v)=>[-.158+.7*dx+.036*(v-.5),y,1.628+a*.772*dx])
   }
   b.box(m.steel,[-.158,.766,1.628],[.076,.018,.08],.006)
   b.cyl(m.trim,[-.158,.782,1.628],.017,.022,'y',6)
-  return true
+}
+
+// When the AI car loses its hatch, reveal the same equipment in the same
+// locations. Reuse its wheel buffers without copying the rolling transform.
+export function rivalCargo(shell,build,m,rim){
+  const b=build('Break luggage compartment',m)
+  chest(b,m,m.red,.314,1.687)
+  fastenSpare(b,m,m.rubber)
+  const bay=b.finish(),spare=rim.clone()
+  spare.name='Secured spare wheel'
+  spare.position.set(-.158,.66,1.628)
+  spare.rotation.z=pi/2
+  bay.add(spare)
+  shell.add(bay)
+  return bay
 }

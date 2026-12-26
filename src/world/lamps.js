@@ -1,17 +1,17 @@
 import * as T from 'three'
 import {shadeWindow} from './shadow.js'
+import {shadeDistance} from './distantShadows.js'
+import {shadowPose,shadowShape,shadowUniforms,vehicleShadows} from './vehicleShadows.js'
 
 // Frame shared by pavement, verges and roadside objects. It follows the sprung
 // body, so weight transfer and bumps physically sweep the beam up and down.
 export function makeLampRig(w){
-  const matrix=new T.Matrix4(),aim=new T.Matrix4()
-  const rotation=new T.Euler(),running=new T.Vector3(),braking=new T.Vector3()
+  const matrix=new T.Matrix4(),running=new T.Vector3(),braking=new T.Vector3()
   const origin=(x,y,z)=>({value:new T.Vector3(x,y,z)})
   const u=w.lampUniforms={
     headPosition:origin(.53,.61,-2.012),tailPosition:origin(.59,.637,2.172),reversePosition:origin(.641,.538,2.147),
     innerSpot:origin(.102,.488,-2.123),outerSpot:origin(.294,.488,-2.118),
-    spotWeights:{value:new T.Vector3(1.35,.91,.91)},axleFrame:{value:new T.Matrix4()},
-    contactDims:{value:new T.Vector4(.656,1.22,5.1,2.31)},shadowDims:origin(.638,1.835,.09),
+    spotWeights:{value:new T.Vector3(1.35,.91,.91)},...shadowUniforms(w.track),
     lampFrame:{value:matrix},lampPower:{value:w.climate.lamps},tailPower:{value:0},reversePower:{value:0},
     bulbsOn:{value:new T.Vector4(1,1,1,1)},auxiliary:{value:1},
     carOcclusion:{value:1},shower:{value:w.climate.rain},rainClock:{value:0}
@@ -32,21 +32,16 @@ export function makeLampRig(w){
     braking.fromArray(stop)
     u.tailPosition.value.copy(running)
     u.reversePosition.value.fromArray(reverse)
-    const d=model.dynamics,box=root?.userData.shutterBounds
-    const centre=box?(box.w+box.z)*.5:(tail[2]+lamps[0][2])*.5
-    u.contactDims.value.set(d.track/2,d.wheelbase/2,1/(d.tyreWidth*.5+.116),.673/d.wheelRadius)
-    u.shadowDims.value.set(d.halfWidth*.78,d.halfLength*.846,centre)
+    shadowShape(model.dynamics,root?.userData.shutterBounds,u.shadowDims.value,u.shadowCabin.value,u.contactDims.value)
   }
   w.aimLights=(dt,car,view,mode,active=true)=>{
     u.rainClock.value=view?.rainClock??u.rainClock.value+dt
+    u.shower.value=w.climate.rain
     if(!car)return
     // Lamps ride on the sprung steel. The contact patch under the wheel
     // stays in the unsprung frame even under a hard braking manoeuvre.
-    matrix.compose(car.position,car.quaternion,car.scale)
-    u.axleFrame.value.copy(matrix).invert()
-    matrix.multiply(aim.makeTranslation(0,.442+(view.heave||0),0))
-      .multiply(aim.makeRotationFromEuler(rotation.set(view.pitch||0,0,-(view.roll||0))))
-      .multiply(aim.makeTranslation(0,-.442,0)).invert()
+    shadowPose(car,view,u.axleFrame.value,matrix,u.hubHeight.value,u.hubInset.value,u.hubSetback.value)
+    u.shadowSun.value.w=Math.min(.59,.125+.101*(w.climate.sun||0))*(1-.98*(view.cover||0))
     const mask=view.condition?.lamps||0
     u.bulbsOn.value.set(mask&1?0:1,mask&2?0:1,mask&4?0:1,mask&8?0:1)
     u.tailPosition.value.lerpVectors(running,braking,Math.min(1,(view.brake||0)*3.2))
@@ -101,13 +96,15 @@ export const projectors=/* glsl */ `
 `
 
 // Keep the beam tint consistent on every diffuse surface it crosses.
-export function receiveLamps(shader,w,amount=1){
+export function receiveLamps(shader,w,amount=1,ground=false){
   shadeWindow(shader,w)
+  if(ground)shadeDistance(shader,w)
   Object.assign(shader.uniforms,w.lampUniforms)
-  shader.fragmentShader=projectors+shader.fragmentShader
+  shader.fragmentShader=projectors+(ground?vehicleShadows(w.track.circuit):'')+shader.fragmentShader
     .replace('#include <opaque_fragment>',`
       vec3 worldUnderLamp=cameraPosition-vViewPosition*mat3(viewMatrix);
       vec3 vLamp=(lampFrame*vec4(worldUnderLamp,1.)).xyz;
+      ${ground?'outgoingLight=onGround(outgoingLight,worldUnderLamp,diffuseColor.rgb,shower,reflectedLight.directDiffuse);':''}
       outgoingLight+=(headlamp(vLamp)+rearLamps(vLamp))*diffuseColor.rgb*${amount.toFixed(3)};
       #include <opaque_fragment>
     `)

@@ -1,5 +1,6 @@
 import {steppeRelief,shadeSteppe} from './steppe.js';
 import {shadeRavine} from './ravine.js';
+import {shadePass} from './parang.js';
 import {gorgeHeight} from './bicaz.js';
 import * as T from 'three';
 import {receiveLamps} from './lamps.js';
@@ -9,11 +10,15 @@ import {homesteads} from './marisel.js';
 import {meadow} from './paddocks.js';
 import {torrent} from './torrent.js';
 import {shadeCanopy} from './canopy.js';
+import {passSites} from './passSites.js'
 import {forestMaterials,forestFloor} from './forestFloor.js';
 import {reflectionLayer} from './probe.js';
 import {stitchTiles} from './tileEdges.js';
+import {terrainVisibility} from './terrainVisibility.js';
 import {liaisonLength} from '../liaison.js';
 import {controlArea} from './controlArea.js';
+import {circuitLand} from './circuitLand.js';
+import {yardSurface} from './yardSurface.js';
 import {creekCourse,cutting,forestSites,oppositeBank} from './cindrel.js';
 import { clamp, geometry, mix, noise, smooth } from './core.js';
 
@@ -25,8 +30,10 @@ const key=(ix,iz)=>ix*32768+iz;
 function surface(w) {
   const {track,alpine,forest,survey}=w;
   const samples=[],cells=new Map(),lattice=new Map();
-  const margin=track.layby?100:liaisonLength+26;
-  for(let s=-margin;s<track.length+margin+12;s+=4) samples.push(track.sample(s));
+  const margin=track.circuit?0:track.layby?100:liaisonLength+26;
+  const stride=track.circuit?2:4;
+  const end=track.length+margin+(track.circuit?stride:12);
+  for(let s=-margin;s<end;s+=stride)samples.push(track.sample(s));
   const pad=track.width*.5;
   const valley=forest&&track.bridge?oppositeBank(track):null;
   const plateau=track.id==='apuseni'&&!track.layby;
@@ -56,7 +63,7 @@ function surface(w) {
       const a=samples[n],d=(a.x-x)**2+(a.z-z)**2;
       if(d<min)min=d;
     }
-    const cut=(Math.sqrt(min)+(alpine?57:28))**2;
+    const cut=(Math.sqrt(min)+(alpine||w.pass?57:28))**2;
     for(let n=0;n<samples.length-1;n++){
       const a=samples[n],d=(a.x-x)**2+(a.z-z)**2;
       if(d<cut)segments.push(n);
@@ -75,7 +82,7 @@ function surface(w) {
     const a=samples[m],b=samples[m+1];
     const dx=x-mix(a.x,b.x,t),dz=z-mix(a.z,b.z,t);
     const d=Math.sqrt(best),lateral=(dx*(a.z-b.z)+dz*(b.x-a.x))<0?-d:d;
-    return {d,dx,dz,lateral,y:mix(a.y,b.y,t)+mix(a.bank||0,b.bank||0,t)*lateral,s:-margin+(m+t)*4};
+    return {d,dx,dz,lateral,y:mix(a.y,b.y,t)+mix(a.bank||0,b.bank||0,t)*lateral,s:-margin+(m+t)*stride};
   }
   function range(x,z) {
     if(!alpine){
@@ -111,7 +118,7 @@ function surface(w) {
       if(r2>=limit)continue;
       const q=1-r2/limit;
       const wt=q*q*q/((r2+55)*(r2+55));
-      const up=.72*dx-.284*dz;
+      const up=w.pass?-.46*dx-.183*dz:.72*dx-.284*dz;
       height+=wt*(a.y+up);
       weight+=wt;
     }
@@ -123,7 +130,9 @@ function surface(w) {
     const a=coarse(i,j),b=coarse(i+1,j),c=coarse(i,j+1),d=coarse(i+1,j+1);
     const approx=mix(mix(a.d,b.d,u),mix(c.d,d.d,u),v);
     const close=approx<100?nearest(x,z):null;
-    const dist=close?close.d:approx;
+    // The survey ends outside the circuit. Fade to the lattice before
+    // its boundary so neither side of the valley gains a step there.
+    const dist=!close?approx:track.circuit?mix(close.d,approx,smooth(50,100,approx)):close.d;
     const edge=dist-pad;
     const t=mix(mix(a.y,b.y,u),mix(c.y,d.y,u),v);
     const offset=x-mix(mix(a.x,b.x,u),mix(c.x,d.x,u),v);
@@ -151,6 +160,25 @@ function surface(w) {
           h=mix(frame,h,smooth(14,77,dist));
         }
       }
+    } else if(w.pass&&survey){
+      // The road climbs the west wall of the hollow. Keep the long folds
+      // from the DEM, feathering only the height error along the road.
+      const along=mix(mix(a.z,b.z,u),mix(c.z,d.z,u),v);
+      h=range(x,z)+(t-survey(x-offset,along))*(1-smooth(78,301,dist));
+      // Shallow drainage cuts continue across the moor beyond the
+      // sub-metre triangles at the verge. Wind them down the fall line.
+      if(dist>23&&dist<1200){
+        const east=.931*x+.366*z,north=.931*z-.366*x;
+        const channel=1-Math.abs(2*noise(.0081*east+.16*irregular,.0227*north+.57*low)-1);
+        const shale=noise(.058*east-.34*low,.078*north+channel*.238);
+        const groove=6.9*low+3.1*irregular+(.5-shale)*1.03-3.78*channel**4;
+        h+=groove*smooth(23,98,dist)*(1-smooth(507,1200,dist));
+      }
+      if(close&&dist<79&&edge>1.49){
+        const spur=rock*1.17+irregular*4.85+low*8.34;
+        const plane=hillside(x,z,dist)+spur*smooth(4,25,dist);
+        h=mix(plane,h,smooth(17,79,dist));
+      }
     } else if(survey){
       const pasture=t+(ridge*23+low*26+irregular*6.4+rock*.95)*smooth(4,67,dist);
       h=w.steppe?mix(t+.18*(pasture-t),range(x,z),smooth(14,101,dist)):
@@ -159,6 +187,20 @@ function surface(w) {
         const weight=meadow(z)*smooth(0,14,-offset)*(1-smooth(53,97,dist));
         const fall=(.18+.09*low+.055*irregular)*Math.max(0,dist-pad-2);
         h=mix(h,Math.min(h,t-fall+1.86*irregular),weight);
+      }
+    } else if(track.circuit){
+      // Smooth rises on the drilling plateau, a much steeper mountain
+      // backdrop above the flat factory yards on the edge of Brașov.
+      if(w.gravel){
+        h+=(ridge*69+low*39+irregular*9+rock*1.1)*smooth(17,145,dist);
+        h+=smooth(78,455,dist)*(55+67*ridge);
+      }else{
+        const east=x+32*noise(.0041*x-.003*z,.0063*z+.001*x);
+        const north=z+23*noise(.0032*x+.005*z,.004*x-.006*z);
+        const spur=1.-Math.abs(2*noise(.0067*east+.0027*north,.0058*north-.002*east+7)-1);
+        const fold=noise(.014*north+.008*east,.011*east-.007*north);
+        h+=smooth(34,136,dist)*(low*15+irregular*3+rock*.73);
+        h+=smooth(113,587,dist)*(122+122*ridge+67*low+spur*39+fold*25);
       }
     } else {
       h+=(ridge*63+low*(forest?48:32)+irregular*(forest?12:5)+rock*(forest?2.8:.65))*smooth(2,115,dist);
@@ -172,6 +214,13 @@ function surface(w) {
     const q=Math.max(0,edge-(alpine?2.02:w.creek?1.83:1.55));
     const side=clamp((close.dx-close.dz*.46)/Math.max(.5,dist)*1.45,-1,1);
     let local=close.y-.095;
+    if(w.pass){
+      const slope=clamp((-close.dx-.4*close.dz)/Math.max(.5,dist)*1.23,-1,1);
+      const lip=Math.max(0,edge-1.94);
+      const stone=smooth(2,9,lip)*(1.09*rock+2.56*irregular+3.46*low);
+      local+=lip*slope*(slope>0?.613:.5)+stone;
+      return mix(local,h,smooth(3.21,13.3,edge));
+    }
     if(alpine) {
       const wall=side*(side>0?1.02:.78)+.07;
       local+=q*wall+smooth(0,7,q)*(1.7*rock+irregular*3.6+low*4.8);
@@ -205,6 +254,13 @@ function surface(w) {
         const outcrop=shale+.71*rib+.52*(smooth(.44,.55,block)-.5);
         return bank+outcrop*weight*shelter*strength;
       }
+    } else if(track.circuit){
+      // Return to a single continuous height field before the bisector
+      // between two hairpins, even with opposite road cambers.
+      const bank=w.gravel?.04+.19*irregular+.12*low:.025+.09*irregular;
+      const lip=w.gravel?.19:.09;
+      local+=q*bank+smooth(0,3,q)*(lip*rock+lip*irregular)-lip*smooth(.1,1.8,q);
+      return mix(local,h,smooth(1.7,w.gravel?23:18,edge));
     } else if(forest){
       local+=q*(.15+.68*irregular+.72*low)+smooth(0,3,q)*(.72*rock+irregular*1.6)-.18*smooth(.1,1,q);
       if(w.creek){
@@ -245,6 +301,10 @@ function stageTextures(w,material){
 function turfMaterial(w) {
   const mat=new T.MeshLambertMaterial({vertexColors:true});
   stageTextures(w,mat);
+  if(w.pass){
+    shadePass(mat,w);
+    return mat;
+  }
   if(w.gorge){
     shadeRavine(mat,w);
     return mat;
@@ -262,6 +322,7 @@ function turfMaterial(w) {
   const turf=w.forest?null:w.texture('/ground/aerial_grass_rock_diff.webp');
   const soil=w.forest?forestMaterials(w):null;
   const highlands=w.survey?highlandMaterials(w):null;
+  const apron=yardSurface(w);
   mat.map=w.forest ? w.texture('/ground/leaves_forest_ground_diff.webp')
     : w.alpine ? turf : w.texture('/ground/grass_ground_diff.webp');
   mat.normalMap=w.forest ? w.texture('/ground/leaves_forest_ground_nor_gl.webp',true)
@@ -269,11 +330,13 @@ function turfMaterial(w) {
     : w.texture('/ground/grass_ground_nor_gl.webp',true);
   mat.normalScale.setScalar(.81);
   mat.onBeforeCompile=shader=>{
-    receiveLamps(shader,w);
+    receiveLamps(shader,w,1,true);
     shadeCanopy(shader,w);
+    apron?.add(shader);
     Object.assign(shader.uniforms,{
       bedrock:{value:cliff},bedrockNormal:{value:cliffN},meadow:{value:turf},
-      tintGround:{value:w.forest?new T.Vector3(.69,.75,.66):w.alpine?new T.Vector3(1.13,1.31,1.35):new T.Vector3(1.23,1.56,1.24)}
+      tintGround:{value:w.forest?new T.Vector3(.69,.75,.66):w.alpine?new T.Vector3(1.13,1.31,1.35):
+        w.gravel?new T.Vector3(1.69,1.49,.97):new T.Vector3(1.23,1.56,1.24)}
     });
     if(highlands)return shadeHighlands(shader,w,highlands);
     if(soil)return forestFloor(shader,soil);
@@ -297,20 +360,22 @@ function turfMaterial(w) {
       float strata=dot(rockBase,vec3(.31,.52,.17));
       vec3 granite=mix(vec3(strata),rockBase,.16)*vec3(.95,1.05,1.14)*(.82+macroTint.r*1.35);
       diffuseColor.rgb*=mix(grass,granite,stone)*vColor.b;
+      ${apron?.finish||''}
     `).replace('#include <color_fragment>','').replace('#include <normal_fragment_maps>',`
       vec3 surfaceN=mix(texture2D(normalMap,groundUV).xyz,texture2D(bedrockNormal,rockUV).xyz,stone)*2.-1.;
+      ${apron?.normal||''}
       surfaceN.xy*=normalScale;
       normal=normalize(tbn*surfaceN);
     `);
   };
-  mat.customProgramCacheKey=()=>w.survey?'carpathian-hills':w.forest?'mossy-cut':'lowland';
+  mat.customProgramCacheKey=()=>apron?w.track.id:w.survey?'carpathian-hills':w.forest?'mossy-cut':'lowland';
   return mat;
 }
 
 // A much coarser copy of the same relief goes in the glass and clear coat.
 // Retain the silhouette, sun-facing slopes and local fog without running the
 // full ground shader in the six directions of every reflection capture.
-function reflectedHills(w,tiles,groundMesh){
+function reflectedHills(w,tiles,groundMesh,visibility){
   if(w.track.layby)return;
   const material=new T.MeshLambertMaterial({vertexColors:true});
   const regions=new Map(),patches=new Map();
@@ -351,11 +416,12 @@ function reflectedHills(w,tiles,groundMesh){
       col.push(paint.r,paint.g,paint.b);
     }
   }
-  stitchTiles(patches,key);
-  for(const {pos,idx,col,norm} of regions.values()){
+  stitchTiles(patches,key,visibility?.reflection);
+  for(const {pos,idx,col,norm,ranges} of regions.values()){
     const o=new T.Mesh(geometry(pos,idx,col,null,norm),material);
     o.name='Slope reflection';
     o.layers.set(reflectionLayer);
+    visibility?.add(o,ranges);
     w.put(o,w.survey?4600:245,true);
   }
 }
@@ -363,10 +429,12 @@ function reflectedHills(w,tiles,groundMesh){
 export function makeGround(w) {
   const {track,alpine,forest}=w;
   w.gorge=track.id==='bicaz';
+  w.pass=track.id==='transalpina';
   w.steppe=track.id==='dobrogea';
   if(w.steppe)w.waterLevel=.91-track.startAltitude;
   const model=surface(w),tiles=new Map(),batches=new Map();
-  const control=track.layby?null:controlArea(track);
+  if(track.circuit)w.plots=circuitLand(w,model);
+  const control=track.layby||track.circuit?null:controlArea(track);
   if(control){
     w.control=control;
     control.clear=(x,z,margin=0)=>control.nearby(x,z)&&control.extent(model.nearest(x,z))<margin;
@@ -385,7 +453,7 @@ export function makeGround(w) {
       for(let j=Math.floor((p.z-span)/size);j<=Math.floor((p.z+span)/size);j++)
         set.add(key(i,j));
   }
-  for(const p of w.plots?.sites||[]){
+  for(const p of track.circuit?[]:w.plots?.sites||[]){
     cover(details,p,p.kind==='stack'?7:12);
   }
   if(control)for(const d of [0,track.length])cover(details,track.sample(d),26);
@@ -399,6 +467,10 @@ export function makeGround(w) {
   // Only the yards and approaches to gates need a tighter grid.
   w.farFromRoad=()=>false;
   const hamlet=plateau?w.hamlet=homesteads(track,model.elevation):null;
+  if(w.pass){
+    w.plots=passSites(track,model.elevation)
+    for(const site of w.plots.sites)cover(details,site,19)
+  }
   if(hamlet)for(const p of hamlet.sites){
     cover(details,p,12);
     if(p.present)cover(details,p.entry,9);
@@ -409,7 +481,9 @@ export function makeGround(w) {
   }
   function elevation(x,z){
     let h=model.elevation(x,z);
+    if(track.circuit)return w.plots.level(x,z,h);
     if(control)h=control.grade(x,z,h,model.nearest);
+    if(w.pass)return w.plots.level(x,z,h)
     if(w.cascade)return w.cascade.carve(x,z,h);
     if(hamlet&&hamlet.near(x,z))return hamlet.height(x,z,h,model.nearest(x,z));
     if(!creek)return h;
@@ -423,7 +497,7 @@ export function makeGround(w) {
   const material=turfMaterial(w);
   const from=track.sample(0);
   let minX=from.x,maxX=from.x,minZ=from.z,maxZ=from.z;
-  const outer=track.layby?80:liaisonLength+6;
+  const outer=track.circuit?0:track.layby?80:liaisonLength+6;
   for(let s=-outer;s<track.length+outer+20;s+=12){
     const p=track.sample(s);
     minX=Math.min(minX,p.x);maxX=Math.max(maxX,p.x);
@@ -436,8 +510,9 @@ export function makeGround(w) {
       const bounds=distanceToBounds((i+.5)*size,(j+.5)*size);
       const d=w.survey&&bounds>370?bounds:model.coarse(i+.5,j+.5).d;
       if(d>max)continue;
-      const relief=alpine&&w.survey?.incise;
-      const n=rapids.has(key(i,j))?128:details.has(key(i,j))||relief&&d<27?64:d<48?32:d<86?16:d<(relief?612:164)?8:
+      const relief=alpine&&w.survey?.incise||w.pass;
+      const ridge=track.circuit&&d<682;
+      const n=rapids.has(key(i,j))?128:details.has(key(i,j))||relief&&d<27?64:d<48?32:d<86?16:ridge&&d<348?8:ridge?4:d<(relief?612:164)?8:
         d<(relief?1675:w.survey?615:327)?4:d<(relief?2580:2070)?2:1;
       tiles.set(key(i,j),{i,j,n,step:size/n,h:new Float32Array((n+1)*(n+1))});
     }
@@ -478,7 +553,7 @@ export function makeGround(w) {
     const {i,j,n,step,h}=t;
     const block=n===1?22:n===2?12:n>=64?2:5;
     const id=key(Math.floor(i/block),Math.floor(j/block))+block*1e8;
-    if(!batches.has(id))batches.set(id,{pos:[],idx:[],col:[],uv:[],norm:[],yard:[]});
+    if(!batches.has(id))batches.set(id,{pos:[],idx:[],col:[],uv:[],norm:[],yard:[],pad:[]});
     const batch=batches.get(id),{pos,col,uv,norm,yard}=batch,base=pos.length/3;
     patches.set(key(i,j),{i,j,n,base,batch});
     for(let b=0;b<=n;b++)for(let a=0;a<=n;a++){
@@ -507,31 +582,39 @@ export function makeGround(w) {
         }
       }
       if(w.steppe)patch=span<=6?Math.min(14,model.nearest(x,z).d):14;
+      else if(w.pass)patch=w.plots.trailDistance(x,z);
+      else if(track.circuit)patch=.54*patch+.46*noise(.017*x+.006*z,.012*z-.008*x);
       else if(!forest&&!alpine&&!w.gorge)patch=.2*patch+.8*noise(Math.floor((x+.4*z)/27),Math.floor((z-.4*x)/73));
       const stone=w.survey?slope:smooth(alpine?.47:.38,alpine?1.07:.95,slope+.45*(noise(.13*x,.13*z)-.5));
       let lum=(.79+.41*noise(x*.11,z*.11))*(.82+.37*noise(x*.011,z*.011));
-      if((alpine||w.gorge)&&span<3&&slope>.26){
+      if((alpine||w.pass||w.gorge)&&span<3&&slope>.26){
         const ridge=h[k]*4-left-right-back-front;
         lum*=clamp(1+.25*ridge/span,.46,1.21);
       }
       const metres=forest?2.45:alpine?7.3:5.7;
       uv.push((x+h[k]*.43)/metres,(-z+h[k]*.24)/metres);
       pos.push(x,h[k],z);col.push(stone,patch,lum);
-      if(hamlet&&w.survey){
+      if(track.circuit)batch.pad.push(w.plots.apron(x,z));
+      else if(hamlet&&w.survey){
         if(hamlet.near(x,z))yard.push(...hamlet.features(x,z));
         else yard.push(4,0,0,1);
       }
     }
   }
-  stitchTiles(patches,key);
+  const visibility=w.scene?.isScene&&!track.circuit&&!track.layby?terrainVisibility(w,material,tiles,key,size):null;
+  stitchTiles(patches,key,visibility?.record);
   for(const b of batches.values()){
     const g=geometry(b.pos,b.idx,b.col,b.uv,b.norm);
-    if(b.yard.length)g.setAttribute('yard',new T.Float32BufferAttribute(b.yard,4));
+    if(track.circuit)g.setAttribute('pad',new T.Float32BufferAttribute(b.pad,1));
+    else if(b.yard.length)g.setAttribute('yard',new T.Float32BufferAttribute(b.yard,4));
     const o=new T.Mesh(g,material);
     o.receiveShadow=true;
-    w.put(o,w.survey?5000:max,true);
+    visibility?.add(o,b.ranges);
+    // The circuit is small enough to keep the opposite skyline resident.
+    // Clipping it independently leaves the far crowns suspended in the sky.
+    w.put(o,w.survey?5000:track.circuit?1500:max,true);
   }
   w.ground=ground;
   w.nearest=model.nearest;
-  reflectedHills(w,tiles,patches);
+  reflectedHills(w,tiles,patches,visibility);
 }

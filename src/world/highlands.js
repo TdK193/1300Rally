@@ -17,13 +17,16 @@ export function weatherField(w) {
 }
 
 const terrain=/*glsl*/`
-  uniform sampler2D bedrock,bedrockNormal,meadow,veins,field,cover,cirques;
+  uniform sampler2D bedrock,bedrockNormal,veins,cover,cirques;
   uniform sampler2D crevices,crevicesN,terraces,heath,heathN;
   uniform vec3 atmosphericLight;
   float hillNoise(vec2 p){
     vec2 i=floor(p),f=fract(p);
-    vec2 uv=(i+f*f*(3.-2.*f)+.5)/256.;
-    return texture2D(field,uv).r;
+    vec2 samplePoint=i+f*f*(3.-2.*f)+.5;
+    // The central 256 texels repeat, with padding
+    // around the seams. Take derivatives before wrapping the sample.
+    vec2 uv=(mod(samplePoint,256.)+192.)/640.;
+    return textureGrad(cover,uv,dFdx(samplePoint)/640.,dFdy(samplePoint)/640.).b;
   }
   float folds(vec2 p){
     mat2 twist=mat2(1.62,1.31,-1.31,1.62);
@@ -50,7 +53,7 @@ const alpineColor=/*glsl*/`
   float striation=folds(vec2(hill.z*.13-hill.x*.035,hill.y*.053)+vec2(.31,1.5)*cut);
   float fall=clamp(vColor.r,0.,1.5);
   vec2 macroUV=mat2(.78,-.63,.63,.78)*groundUV*.23;
-  vec3 macroTint=texture2D(meadow,macroUV).rgb;
+  vec3 macroTint=texture2D(map,macroUV).rgb;
   vec3 turf=texture2D(map,groundUV).rgb;
   float tuft=greyHill(macroTint);
   float ledge=folds(skew*.189+cut*1.72);
@@ -187,7 +190,21 @@ const altitudeFog=/*glsl*/`
 
 export function coverTexture(w){
   if(!w.cover){
-    const tex=w.cover=new T.DataTexture(w.survey.land,640,640,T.RGFormat)
+    // The alpine material also samples a noise lattice. Packing it
+    // beside the two survey channels frees a sampler for shadow depth.
+    let bytes=w.survey.land,format=T.RGFormat
+    if(w.alpine){
+      const noise=weatherField(w).image.data
+      bytes=new Uint8Array(640*640*4)
+      format=T.RGBAFormat
+      for(let y=0,k=0;y<640;y++)for(let x=0;x<640;x++,k++){
+        bytes[4*k]=w.survey.land[2*k]
+        bytes[4*k+1]=w.survey.land[2*k+1]
+        bytes[4*k+2]=noise[((y-192)&255)*256+((x-192)&255)]
+        bytes[4*k+3]=255
+      }
+    }
+    const tex=w.cover=new T.DataTexture(bytes,640,640,format)
     tex.generateMipmaps=true
     tex.minFilter=T.LinearMipmapLinearFilter;tex.magFilter=T.LinearFilter
     tex.needsUpdate=true
@@ -212,7 +229,6 @@ export function highlandMaterials(w){
 export function shadeHighlands(shader,w,textures){
   Object.assign(shader.uniforms,textures,{
     cover:{value:coverTexture(w)},
-    field:{value:weatherField(w)},
     atmosphericLight:{value:w.scene.fog.color}
   })
   shader.fragmentShader=terrain+shader.fragmentShader

@@ -1,13 +1,24 @@
 import {clamp,mix} from './stages.js'
 import {ticksPerSecond} from './replay.js'
 
-export const rallyKey='rally-r7'
+// The six-stage rally has its own total. Leave earlier rallies and
+// individual records in the same driver's save.
+export const rallyKey='rally-r8'
+// Stage PBs are per surface forecast. A mixed event can only beat an
+// event with the same choices on the same legs. Keep both uniform keys
+// backwards compatible in their respective times stores.
+export function eventKey(choices,stageCount){
+  if(!choices?.length||choices.every(x=>x===choices[0]))return rallyKey
+  const mask=Array.from({length:stageCount},(_,i)=>+(choices[i]??choices.at(-1)))
+  return rallyKey+'.'+mask.join('')
+}
 export const recordKey=t=>t.recordsId||t.id
 // A revised powertrain starts fresh comparisons only for the affected
 // car. Older records stay in place, as do the paint and car preferences.
 const clockClass=car=>car.dynamics?.timingClass??car.id
-export const timesKey=car=>'times.'+clockClass(car)
-export const lineKey=(car,t)=>'line.'+clockClass(car)+'.'+recordKey(t)
+export const weatherKey=dynamic=>dynamic?'.weather1':''
+export const timesKey=(car,dynamic=false)=>'times.'+clockClass(car)+weatherKey(dynamic)
+export const lineKey=(car,t,dynamic=false)=>'line.'+clockClass(car)+'.'+recordKey(t)+weatherKey(dynamic)
 const millis=t=>Math.round(t*1000)
 const stamp=t=>millis(t)/1000
 export function time(t){
@@ -35,9 +46,10 @@ export const rallyTime=record=>record?.splits?.length?sum(record.splits):record?
 // The table always refers to the previous benchmark even when the new
 // time beats it. Rally splits are individual stage times. Trial splits
 // are cumulative times measured at each of the two timing lines.
-export function classify(v,records,full,times,stageCount){
+export function classify(v,records,full,times,stageCount,choices){
   const key=recordKey(v.track)
-  const before=records[key],rally=records[rallyKey]
+  const totalKey=eventKey(choices,stageCount)
+  const before=records[key],rally=records[totalKey]
   const best=!before||millis(v.time)<millis(before.time)
   const total=full?sum(times):stamp(v.time)
   const complete=full&&times.length===stageCount
@@ -47,7 +59,7 @@ export function classify(v,records,full,times,stageCount){
   let target=before&&stamp(before.time)
   if(full)target=complete?rallyTime(rally):reference.length>=times.length?sum(reference.slice(0,times.length)):undefined
   if(best)records[key]={time:v.time,splits:[...v.splits]}
-  if(rallyBest)records[rallyKey]={time:total,splits:times.map(stamp)}
+  if(rallyBest)records[totalKey]={time:total,splits:times.map(stamp)}
   const current=full?times.map(stamp):sectorsNow
   return {total,best,rallyBest,complete,times:current,reference,target,previous:before,
     sectors:sectorsNow,previousSectors:earlier,deltas:current.map((x,i)=>x-reference[i])}

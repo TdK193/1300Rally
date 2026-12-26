@@ -26,6 +26,25 @@ export class TyrePaths{
     for(const p of this.previous)p.defined=false
     this.map.needsUpdate=true
   }
+  // A replay preroll is long enough for spray but can miss a skid laid
+  // down before a long stop. Save the original road and interpolation
+  // cursors in place so the same texture continues when driving resumes.
+  capture(){
+    return {data:this.data.slice(),rows:this.rows.slice(),center:this.center,lastTime:this.lastTime,
+      window:this.uniforms.trackWindow.value.clone(),previous:this.previous.map(p=>({...p})),
+      penalty:this.penalty,contacts:this.contacts}
+  }
+  restore(ink){
+    this.data.set(ink.data)
+    this.rows.set(ink.rows)
+    this.uniforms.trackWindow.value.copy(ink.window)
+    this.center=ink.center
+    this.lastTime=ink.lastTime
+    this.penalty=ink.penalty
+    this.contacts=ink.contacts
+    for(let i=0;i<4;i++)Object.assign(this.previous[i],ink.previous[i])
+    this.map.needsUpdate=true
+  }
   invalidate(n){
     const row=n&mask
     if(this.rows[row]===n)return

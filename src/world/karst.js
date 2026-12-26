@@ -6,6 +6,7 @@ import {reflectionLayer} from './probe.js'
 import {waterLayer} from './wetMirror.js'
 import {shadeCanopy} from './canopy.js'
 import {weatherField} from './highlands.js'
+import {industrialRanges} from './industrialRanges.js'
 
 // The two limestone surveys are at different physical scales. Use the
 // broken beds for the large faults and the denser vertical cracks on the
@@ -170,6 +171,7 @@ export function makeKarst(w){
     mesh.castShadow=mesh.receiveShadow=mesh.userData.rockShadow=mesh.userData.obstacle=true
     mesh.layers.enable(reflectionLayer)
     mesh.layers.enable(waterLayer)
+    industrialRanges(mesh)
     w.put(mesh,812,false,290)
     if(w.course){
       for(let i=2;i<=n+1;i+=2){

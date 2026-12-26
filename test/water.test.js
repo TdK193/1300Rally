@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {Vehicle,neutralInput,stepSize} from '../src/physics.js'
 import {tyreForces} from '../src/tyres.js'
 import {displaceWater} from '../src/displacement.js'
-import {sampleWater,readSurvey,waterSurvey,waterCall} from '../src/hydrology.js'
+import {sampleFilm,sampleWater,readSurvey,waterSurvey,waterCall} from '../src/hydrology.js'
 import {roadWetness,roadWater} from '../src/surface.js'
 import {liaisonLength} from '../src/liaison.js'
 import {cars} from '../src/cars/index.js'
@@ -97,16 +97,22 @@ test('clearance depends on actual line and time between axles, even above 108 km
 })
 
 test('CPU water follows the texture texels including every 256 m seam and under cover',()=>{
-  for(const track of stages.slice(0,2)){
+  for(const track of [stages[0],stages[1],stages.find(t=>t.id==='transalpina')]){
     const map=waterSurvey(track),columns=map.width/map.strips
+    const stride=map.channels
     assert.equal(columns,49)
     for(let strip=0;strip<map.strips;strip++)for(let col=0;col<columns;col++){
       const s=256*strip-liaisonLength,d=(2*col/(columns-1)-1)*map.half
-      const x=col+strip*columns
+      const x=(col+strip*columns)*stride
       const expected=.35+.002*map.bytes[x]
       assert.ok(Math.abs(readSurvey(map,s,d)-expected)<1e-7)
+      if(stride===2){
+        assert.ok(Math.abs(sampleFilm(track,s,d,1)-map.bytes[x+1]/255)<1e-7)
+        assert.ok(Math.abs(sampleFilm(track,s,d,1)-roadWetness(track,s,d,1))<.002)
+      }
       if(strip){
-        assert.equal(map.bytes[x],map.bytes[(map.height-1)*map.width+x-columns])
+        const prev=x+stride*((map.height-1)*map.width-columns)
+        for(let i=0;i<stride;i++)assert.equal(map.bytes[x+i],map.bytes[prev+i])
         assert.ok(Math.abs(readSurvey(map,s-1e-6,d)-readSurvey(map,s+1e-6,d))<1e-5)
       }
       const wet=roadWetness(track,s,d,1),t={}
@@ -152,8 +158,29 @@ test('major water calls align with wet tyre paths and disappear on dry roads',()
       assert.ok(s+sheet[2]>=note.s&&s<note.s+note.len)
       assert.ok(roadWater(readSurvey(waterSurvey(t),s,d),wet)>.55)
     }
-    assert.equal(count,[6,7,0,0,0][i])
+    assert.equal(count,[6,7,0,0,0,7][i])
   }
   const t=stages[1]
   assert.equal(waterCall(t,paceNotes(t,3035,24)[0],1)[0],3196)
+})
+
+test('on the dry ridge the off-camber spring wets the front right then rear left tyre',()=>{
+  const track=stages.find(t=>t.id==='transalpina')
+  const v=new Vehicle(track,spec)
+  function cross(s){
+    v.recover(s)
+    v.u=20;v.gear=3
+    v.advance(neutralInput())
+    return v.tyres.map(t=>t.depth>1)
+  }
+  cross(2220)
+  assert.ok(v.tyres.every(t=>t.wet>.8))
+  for(const s of [3120,3430,3590,3800]){
+    cross(s)
+    assert.ok(v.tyres.every(t=>t.wet<.12&&t.depth===0))
+  }
+  assert.deepEqual(cross(3524),[false,false,true,false])
+  assert.deepEqual(cross(3526),[true,false,false,true])
+  assert.deepEqual(cross(3528),[false,true,false,false])
+  assert.equal(v.wetness,sampleFilm(track,v.s,v.offset,v.climate.wetness))
 })

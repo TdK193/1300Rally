@@ -1,4 +1,4 @@
-import {running} from '../raid/setup.js'
+import {running} from '../raid/geometry.js'
 import {perch} from '../../drivingViews.js'
 import {clamp,mix,smooth,pi} from '../dacia1300/extSurface.js'
 

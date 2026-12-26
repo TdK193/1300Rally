@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {parts} from './battle/breakage.js'
 import {canvas} from './world/core.js'
 
 // Forward scattering by spray. Integrate the fall-off along the part of the
@@ -63,7 +64,10 @@ export class LensBloom{
     for(const [x,y,z] of car.headlights||[]){
       const glow=new T.Sprite(this.front)
       glow.scale.set(1.08,.75,1)
-      this.flares.push({glow,source:new T.Vector3(x,y,z)})
+      // The low spotlights and the Raid's long-range bank leave with
+      // their bracket. The 1410's inboard pair stays in the grille.
+      const onGuard=car.battle&&(y<.56||car.dynamics.raid&&z< -2.2)
+      this.flares.push({glow,source:new T.Vector3(x,y,z),onGuard})
       this.group.add(glow)
     }
     for(const s of [-1,1]){
@@ -94,10 +98,11 @@ export class LensBloom{
     const eye=group.worldToLocal(u.driver.value.copy(camera.position))
     const broken=view.condition?.lamps||0
     u.bulbs.value.set(broken&1?0:1,broken&2?0:1)
-    for(const {glow,source} of this.flares){
+    for(const {glow,source,onGuard} of this.flares){
       // Move the additive plane forward on the actual line of sight.
       // A fixed Z offset separates its centre from the lamp at an angle.
-      glow.visible=!(broken&((source.x<0?1:2)*(source.z<0?1:4)))
+      glow.visible=!(broken&((source.x<0?1:2)*(source.z<0?1:4)))&&
+        !(onGuard&&view.condition?.missing&parts.front)
       glow.position.copy(eye).sub(source).setLength(.087).add(source)
     }
     const facing=-eye.z/Math.max(.05,eye.length())

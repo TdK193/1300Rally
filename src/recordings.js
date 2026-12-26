@@ -4,6 +4,7 @@ import {cascadeSound} from './world/torrent.js'
 import {gateClips} from './loadBaySound.js'
 import {powertrain} from './engineSound.js'
 import {tyreVoices} from './surfaceSound.js'
+import {cabinAir} from './cabinSound.js'
 import {cues} from './soundBank.js'
 export {cues}
 
@@ -45,7 +46,7 @@ export function loadVoices(sound,raw){
   // compressor, engine modulation, wheel speed and camera Doppler.
   const rain=[sound.loop(clips.rain,route(-1),start),sound.loop(clips.rainR,route(1),start)]
   const outer=[sound.loop(clips.rainOuter,route(-.8)),sound.loop(clips.rainOuter,route(.8),0,3.825)]
-  const wind=sound.loop(clips.air,sound.weatherBus)
+  const air=cabinAir(sound,clips,start,route)
   const stream=[sound.loop(clips.brook,route(-.91)),sound.loop(clips.brook,route(.91),0,3.101)]
   const falls=[sound.loop(clips.cascade,route(-.91)),sound.loop(clips.cascade,route(.91),0,3.892)]
   return {
@@ -62,8 +63,7 @@ export function loadVoices(sound,raw){
         set(rain[i].gain,cover*shower*(mic?0:interior?.126:hood?.075:.039),.097)
         set(outer[i].gain,cover*shower*(interior?.102:hood?.154:.163),.141)
       }
-      set(wind.gain,mic?.023:speed**1.73*(interior?.173+.109*open:hood?.33:.245),.115)
-      set(wind.rate,mic?1:.73+.46*speed,.137)
+      air.drive(set,v,cam,mic,speed,open,field)
       const {left,right}=waterSound(ear)
       const waterLevel=(interior?.174:hood?.33:.38)*(1-.26*speed)
       set(stream[0].gain,left*waterLevel,.075)
@@ -76,7 +76,8 @@ export function loadVoices(sound,raw){
     wipe(v,cam){
       const forward=v.wiper.strokes%2!==0
       const clip=forward?clips.swish:clips.return
-      const wet=Math.min(1,v.climate.rain*(1-(v.cover||0))*(1+Math.abs(v.u)*.019))
+      const wet=v.wiper.turns<v.wiper.washTo?1:
+        Math.min(1,v.climate.rain*(1-(v.cover||0))*(1+Math.abs(v.u)*.019))
       const dt=v.wiper.duration*.5
       const strength=cam===0?.081:cam===1?.037:.012
       sound.hit(clip,strength*(1-.38*wet),clip.duration/dt,0,forward?-.14:.13,sound.weatherBus,0)

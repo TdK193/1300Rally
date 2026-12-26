@@ -11,10 +11,11 @@ import {driverInput} from '../tools/pilot.js'
 test('saved lines agree with all stages to a hundredth after the first metre',()=>{
   for(const track of stages){
     const v=new Vehicle(track,cars[0].dynamics),t=new RallyTape(),poses=[]
-    while(!v.finished&&v.elapsed<250){
+    while(!v.finished&&v.elapsed<300){
       t.advance(v,driverInput(v))
       poses.push([v.s,v.time,v.offset,v.yaw])
     }
+    assert.ok(v.finished,track.name)
     const pack=packLine(t)
     assert.ok(pack.points.length<65000)
     const line=unpackLine(JSON.parse(JSON.stringify(pack)),track,v)
@@ -149,11 +150,11 @@ test('rally results show a stage-specific clock with the sector table',()=>{
 })
 
 test('each stage has one layout and only matching records and ghosts count',()=>{
-  const keys=['balea-r5','santa-r5','apuseni-r5','bicaz-r1','dobrogea-r1']
+  const keys=['balea-r5','santa-r5','apuseni-r5','bicaz-r1','dobrogea-r1','transalpina-r1']
   assert.deepEqual(stages.map(recordKey),keys)
-  assert.equal(new Set(stages.map(t=>t.id)).size,5)
-  assert.equal(stages.reduce((s,t)=>s+t.length,0),16836)
-  const records={'rally-r6':{time:5,splits:[1,1,1,1,1]}}
+  assert.equal(new Set(stages.map(t=>t.id)).size,6)
+  assert.equal(stages.reduce((s,t)=>s+t.length,0),20731)
+  const records={'rally-r7':{time:5,splits:[1,1,1,1,1]}}
   const times=[]
   for(const [i,t] of stages.entries()){
     records[t.id+'-r4']={time:1,splits:[.2,.7]}
@@ -165,5 +166,5 @@ test('each stage has one layout and only matching records and ghosts count',()=>
     assert.notEqual(lineKey(cars[0],t),lineKey(cars[0],{...t,recordsId:t.id+'-r4'}))
   }
   assert.equal(records[rallyKey].time,times.reduce((a,b)=>a+b))
-  assert.equal(records['rally-r6'].time,5)
+  assert.equal(records['rally-r7'].time,5)
 })

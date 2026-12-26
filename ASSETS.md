@@ -17,7 +17,7 @@ Other creators' work retains its own terms. Keep the relevant credits when reusi
 | Vehicle sections | [Renault 12 by boitaloran](https://sketchfab.com/3d-models/renault-12-f8c26a68a3dd45b492d6d9a33cda6fcd) under CC BY 4.0, rescaled and reshaped for the early Dacia. [Car and Objaverse attribution](public/car/credits.txt). |
 | Scans, lights and scenery | Poly Haven CC0 sources in the [ground](public/ground/credits.txt), [road](public/road/credits.txt) and [environment](public/env/credits.txt) credits. |
 | Spectator head profiles | [Grab3D sources and changes](public/people/credits.txt), CC0. |
-| Elevation and ground cover | Copernicus GLO-30 and modified Sentinel data. Retain the [terrain notices](public/topography/credits.txt) and follow the [DEM license](https://registry.opendata.aws/copernicus-dem/). |
+| Elevation, distant ridges and ground cover | Copernicus GLO-30 and modified Sentinel data. Retain the [terrain notices](public/topography/credits.txt) and follow the [DEM license](https://registry.opendata.aws/copernicus-dem/). |
 | Effects | [Generated and edited sound bank](public/audio/credits.txt). |
 
 Vehicle names, manufacturer badges and other third-party marks belong to their respective owners. These licenses grant no trademark rights or endorsement. Reference photographs linked in the documentation are outside this grant.

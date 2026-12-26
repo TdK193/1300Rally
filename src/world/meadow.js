@@ -5,6 +5,7 @@ import {plantBatch} from './plantVisibility.js'
 import {receiveLamps} from './lamps.js'
 import {fieldCrop,fieldShader} from './pasture.js'
 import {coverTexture,weatherField} from './highlands.js'
+import {gustField} from './slipstream.js'
 
 // Each tuft uses two shallow, bowed strips. The lower vertices touch the
 // ground along both axes. Wind acts on the tips, with a stiffer base.
@@ -33,15 +34,16 @@ function vergeMaterial(w,field=false){
   mat.onBeforeCompile=shader=>{
     receiveLamps(shader,w,1.16)
     shadeCanopy(shader,w,.87)
-    Object.assign(shader.uniforms,{
+    Object.assign(shader.uniforms,w.wake.uniforms,{
       vergeTime:w.lampUniforms.rainClock,
-      breeze:{value:w.climate.wind},
-      leafChance:{value:field?.032:w.forest?.35:w.alpine?.064:.18}
+      leafChance:{value:field?.032:w.forest?.35:w.pass?.041:w.alpine?.064:.18}
     })
     shader.vertexShader=`
-      uniform float vergeTime,breeze,leafChance;
+      ${gustField}
+      uniform float vergeTime,leafChance;
+      uniform vec4 shadowSun;
       varying vec3 bankNormal;
-      varying float leafy;
+      varying float leafy,leafLight,strip;
     `+shader.vertexShader.replace('#include <uv_vertex>',`
       #include <uv_vertex>
       vec2 bed=instanceMatrix[3].xz;
@@ -55,21 +57,36 @@ function vergeMaterial(w,field=false){
       vMapUv=.25*(vec2(colIndex,3.-row)+vMapUv);
     `).replace('#include <begin_vertex>',`
       #include <begin_vertex>
-      bankNormal=mat3(viewMatrix)*normalize(cross(instanceMatrix[2].xyz,instanceMatrix[0].xyz));
-      float wind=vergeTime*(1.71+breeze*.19)+dot(bed,vec2(.71,.34));
+      vec3 hillUp=normalize(cross(instanceMatrix[2].xyz,instanceMatrix[0].xyz));
+      bankNormal=mat3(viewMatrix)*hillUp;
+      vec3 eye=normalize(plantView.xyz-instanceMatrix[3].xyz);
+      // Seen face-on from above, the two strips read as black crosses.
+      // Let the surface take over, keeping the roots planted on the bank.
+      float top=abs(dot(eye,hillUp));
+      float fromAbove=smoothstep(.22,.82,top);
+      strip=(1.-fromAbove)*(1.-.38*smoothstep(.35,.8,top));
+      float scatter=max(0.,dot(-eye,shadowSun.xyz));
+      leafLight=position.y*position.y*scatter*scatter*shadowSun.w;
+      float wind=vergeTime*1.71+windPhase*.19+dot(bed,vec2(.71,.34));
       float gust=.71*sin(wind)+.29*sin(2.72*wind+position.x*2.7+zone*3.);
       vec2 drift=normalize(instanceMatrix[0].xz+vec2(.0001));
       vec2 rightward=vec2(drift.x,drift.y);
-      transformed.xz+=rightward*position.y*(.032+breeze*.021)*gust;
-      transformed.y*=1.-leafy*.24;
+      transformed.xz+=rightward*position.y*(.032+windForce*.021)*gust;
+      transformed.y*=(1.-leafy*.24)*(1.-.78*fromAbove);
+      if(position.y>.01 && wakeCount>0){
+        vec2 bow=passingWind(instanceMatrix[3].xyz)*(.84+.23*zone);
+        float lean=dot(bow,bow);
+        transformed.xz+=windLocal(bow)*position.y*length(instanceMatrix[1].xyz);
+        transformed.y*=1.-.65*lean;
+      }
     `)
-    shader.fragmentShader='varying vec3 bankNormal; varying float leafy;\n'+shader.fragmentShader
+    shader.fragmentShader='varying vec3 bankNormal; varying float leafy,leafLight,strip;\n'+shader.fragmentShader
       .replace('#include <map_fragment>',`
         #include <map_fragment>
         float laneDistance=length(vViewPosition);
         // Keep fine stalks visible through the mip chain. The masks have
         // padded colour beyond their silhouettes to avoid dark outlines.
-        diffuseColor.a*=1.+${field?'1.31':'.91'}*smoothstep(3.,29.,laneDistance);
+        diffuseColor.a*=strip*(1.+${field?'1.31':'.91'}*smoothstep(3.,29.,laneDistance));
         diffuseColor.rgb*=mix(vec3(1.),vec3(.76,1.,.79),leafy);
       `)
       .replace('#include <normal_fragment_begin>',`
@@ -79,9 +96,17 @@ function vergeMaterial(w,field=false){
       `)
       .replace('#include <opaque_fragment>',`
         outgoingLight+=diffuseColor.rgb*vec3(.056,.067,.039);
+        outgoingLight+=reflectedLight.directDiffuse*leafLight*vec3(.92,.784,.405);
         #include <opaque_fragment>
       `)
-    if(field&&!w.steppe&&w.survey){
+    if(field&&w.steppe){
+      shader.fragmentShader=shader.fragmentShader.replace('#include <color_fragment>',`
+        // The cut stems are pale straw even at the root. The leafy texture
+        // supplies detail rather than tinting the entire field brown.
+        float stem=dot(diffuseColor.rgb,vec3(.25,.62,.13));
+        diffuseColor.rgb=vColor.rgb*(.186+1.01*stem);
+      `)
+    }else if(field&&w.survey){
       shader.uniforms.heathNoise={value:weatherField(w)}
       shader.uniforms.localLand={value:coverTexture(w)}
       shader.fragmentShader=fieldShader+shader.fragmentShader
@@ -139,7 +164,7 @@ export function vergePlants(w) {
   const dry=color(w.steppe?0xffd791:w.gorge?0xb7bd5a:forest?0xe1b160:alpine?0xecbd69:0xffd48c)
   const shadow=color(w.gorge?0x536e3c:forest?0x697749:0x9a8b61)
   const spacing=w.gorge?.166:forest?.255:alpine?.204:.239
-  for(let s=-52;s<track.length+62;s+=spacing){
+  for(let s=track.circuit?0:-52;s<track.length+(track.circuit?0:62);s+=spacing){
     const p=track.sample(s)
     for(const side of [-1,1]){
       const group=noise(s*.039,side)
@@ -154,6 +179,7 @@ export function vergePlants(w) {
         const patch=noise(q.x*.62,q.z*.62)*.56+group*.44
         const probability=.07+1.79*(patch-.08)+.61*(bare-.49)-verge*.16
         if(r()>clamp(probability,.11,1))continue
+        if(track.circuit&&w.plots.apron(q.x,q.z)>.58+.25*patch)continue
         const h=w.ground(q.x,q.z)
         const rise=w.ground(q.x+.52,q.z)-h,run=w.ground(q.x,q.z+.52)-h
         const slope=Math.hypot(rise,run)
@@ -162,7 +188,9 @@ export function vergePlants(w) {
         const size=.49+.47*noise(q.x*.32,q.z*.32)+.49*r()
         const short=smooth(.41,1.36,d-half)
         const height=(.22+patch*.47+.23*r()**2)*size*(.51+short*.63)*ledge*(w.steppe?.81:forest?.88:1)
-        const width=height*(.73+r()*.68)
+        // Keep the entire crossed card, including the bowed tip and wind
+        // travel, on the shoulder. The inner tufts can be taller than wide.
+        const width=Math.min(height*(.73+r()*.68),track.circuit?.80*(d-half):Infinity)
         const warm=clamp(noise(q.x*.21,q.z*.21)*1.43+r()*.49-(w.steppe?.254:w.gorge?.98:forest?.73:.51))
         const c=green.clone().lerp(dry,warm).lerp(shadow,.54*verge*bare)
         c.multiplyScalar((.76+r()*.61)*(.91+.25*patch))

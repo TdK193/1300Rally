@@ -1,5 +1,10 @@
 import {contactSounds,splashSounds} from './impactSound.js'
+import {orientSound,roadSounds} from './contactSound.js'
+import {engineCover,drivelineSounds} from './engineSound.js'
+import {createReflections,updateReflections} from './roadsideSound.js'
+import {fieldMix} from './fieldSound.js'
 import {LoadBaySound,loadKnock,hatchGap,hatchContact} from './loadBaySound.js'
+import {CrowdSound} from './crowdSound.js'
 import {fetchRecordings,loadVoices} from './recordings.js'
 
 const clamp=x=>Math.max(0,Math.min(1,x))
@@ -110,12 +115,17 @@ export class Sound {
       this.engineBus=ctx.createGain()
       this.engineBus.connect(this.ignition).connect(this.direct)
       this.roadBus=ctx.createGain();this.roadBus.connect(this.direct)
+      // Bring out short arch and glass transients through the cabin
+      // filter without brightening the whole road or ducking the motor.
+      this.contactBus=this.filter('peaking',1870,.78)
+      this.contactBus.gain.value=2.7
+      this.contactBus.connect(this.roadBus)
       this.weatherBus=ctx.createGain()
       const ambient=ctx.createGain()
       ambient.gain.value=1.42
       this.weatherBus.connect(ambient).connect(this.bus)
       this.mix(this.settings)
-      this.echo=this.reflections()
+      this.echo=createReflections(this)
       this.pipe=this.filter('lowpass',660,1)
       const body=this.filter('peaking',154,.9)
       body.gain.value=1.6
@@ -132,21 +142,6 @@ export class Sound {
     const f=this.ctx.createBiquadFilter()
     f.type=type;f.frequency.value=hz;f.Q.value=q
     return f
-  }
-
-  reflections(){
-    const c=this.ctx
-    if(!c.createDelay||!c.createStereoPanner)return
-    // Three unequal, progressively darker paths. No feedback loop and no
-    // pitch shift from modulating delay times while the car is passing a wall.
-    return [[.031,.81,2950],[.062,-.79,1870],[.137,.22,1270]].map(([dt,pan,hz])=>{
-      const delay=c.createDelay(.2),send=c.createGain(),p=c.createStereoPanner()
-      delay.delayTime.value=dt;p.pan.value=pan;send.gain.value=0
-      this.ignition.connect(delay)
-      this.roadBus.connect(delay)
-      delay.connect(this.filter('lowpass',hz,.3)).connect(send).connect(p).connect(this.vehicleBus)
-      return send.gain
-    })
   }
 
   loop(buffer,dest,start=0,offset=0){
@@ -170,7 +165,7 @@ export class Sound {
       this.impulses.add(src)
       src.onended=()=>this.impulses.delete(src)
     }
-    src.start((this.renderTime??c.currentTime)+delay/(this.speed??1)+(this.field?.delay??0))
+    src.start(Math.max(0,(this.renderTime??c.currentTime)+delay/(this.speed??1)+(this.field?.delay??0)))
   }
 
   mix(settings={}){
@@ -221,16 +216,21 @@ export class Sound {
   stop(){
     if(!this.ctx||!this.running)return
     this.running=false
+    this.panelMix?.dispose()
+    this.panelMix=null
     for(const src of this.impulses||[])src.stop(this.ctx.currentTime+.036)
     this.impulses?.clear()
+    this.crowd?.clear()
     this.bus.gain.setTargetAtTime(0,this.ctx.currentTime,.014)
   }
 
-  update(vehicle,profile,cam,mic=null,rate=1){
+  update(vehicle,profile,cam,mic=null,rate=1,view=null){
     if(!this.ctx||!this.voices)return
     const field=this.field=perspective(mic,rate)
+    orientSound(field,vehicle,view,mic)
     enginePosition(field,cam,profile,mic,vehicle.condition?.trunk||0)
     const workshop=cam==='engine'
+    if(!workshop)engineCover(vehicle,profile,field,cam)
     if(workshop)cam=1
     const t=this.renderTime??this.ctx.currentTime
     const {rpm,gas,gear,impact,clutch=0,bump=0}=vehicle
@@ -245,13 +245,18 @@ export class Sound {
     if(!this.running){
       this.impulses??=new Set()
       this.lastHit=impact;this.lastGear=gear;this.lastBump=vehicle.bumpCount
+      this.gearTime=-Infinity
       this.lastSwipe=vehicle.wiper?.strokes
+      this.lastWash=vehicle.wiper?.washes
       this.lastCrash=vehicle.impactCount
       this.lastSplashTime=vehicle.elapsed
+      this.contactClock=vehicle.elapsed
       this.lastRack=vehicle.carrier?.releasedAt
       this.lastStop=vehicle.condition?.trunkStop
       this.lastLoadKnock=-Infinity
       this.lastStrike=vehicle.condition?.serial||0;this.lastScreen=vehicle.condition?.screen||0
+      this.lastPanelTime=-Infinity
+      this.doorAngles=[0,0,0,0]
       this.turns=[NaN,NaN,NaN,NaN]
       this.lastGas=gas
       this.lastFailure=vehicle.condition?.failure
@@ -287,35 +292,22 @@ export class Sound {
     const startFade=workshop?clamp((t-this.keyTurn-.53)*1.44+gas):1
     this.voices.drive(set,vehicle,crank,load,cam,shift,mic,field,profile,open,startFade)
     if(!mic&&vehicle.wiper?.strokes>this.lastSwipe)this.voices.wipe(vehicle,cam)
-    if(this.echo){
-      const wooded=vehicle.track.id==='santa',wall=vehicle.track.id==='balea'
-      const side=clamp((vehicle.offset+4)/8)
-      const space=(inside?.57:hood?.84:1)*field.echo
-      const roof=vehicle.cover||0
-      if(vehicle.track.id==='bicaz'){
-        // A wide bend lets the longer paths die out. In the narrows the
-        // close wall changes ear as the car crosses the stream.
-        const s=vehicle.s
-        const reach=clamp((s-1030)/159)*clamp((2920-s)/189)
-        const near=clamp((s-97)/115)*clamp((541-s)/110)
-        const stone=reach+near
-        const r=.41*near+reach*clamp((s-1934)/70)
-        set(this.echo[0],space*(.054+.165*r+.056*stone*side+.339*roof),.048)
-        set(this.echo[1],space*(.049+.167*(stone-r)+.05*stone*(1-side)+.311*roof),.073)
-        set(this.echo[2],space*(.036+.126*stone+.155*roof),.133)
-      }else{
-        set(this.echo[0],space*(wall?.11+side*.14+roof*.38:wooded?.107+side*.049:.041),.053)
-        set(this.echo[1],space*(wall?.049+roof*.29:wooded?.111-side*.041:.034),.083)
-        set(this.echo[2],space*(wall?.092+roof*.21:wooded?.059:.026),.144)
-      }
+    if(!mic&&vehicle.wiper?.washes>this.lastWash)
+      this.hit(this.voices.clips.washer,inside?.12:hood?.067:.024,1,0,-.08,this.weatherBus,0)
+    this.lastWash=vehicle.wiper?.washes
+    if(view?.cam&&this.ctx.createBiquadFilter&&!workshop){
+      this.crowd??=new CrowdSound()
+      this.crowd.update(this,vehicle,view.cam,inside)
     }
-    set(this.cabin.frequency,inside?4190+open*1290:hood?10200:mic?10100:6900,.085)
+    if(this.echo)updateReflections(this,vehicle,field,inside,hood,mic,set)
+    set(this.cabin.frequency,inside?4190+open*1290+3370*(field.opening||0):hood?10200:mic?10100:6900,.085)
     set(this.pipe.frequency,(profile.exhaustHz+590*rev+1470*load+755)*profile.warmth)
     set(this.inlet.frequency,(1240+1810*rev+2540*load)*field.tone*(profile.weber?1.54:competition?1.27:1))
     if(!damage?.failure&&this.lastGas>.44&&gas<=.44&&rev>.49&&!shift){
       const level=(competition?.213:.096)*(.62+.38*rev)*(inside?.77:1)
       this.hit(this.voices.clips.overrun,level,1.02,.04,-.18,this.pipe)
     }
+    if(!workshop)drivelineSounds(this,vehicle,inside)
     if(this.lastGear!==gear){
       const clips=this.voices.clips
       this.hit(gear<this.lastGear?clips.lever:clips.shift,inside?.41:.184,1,0,.24,this.engineBus)
@@ -329,7 +321,7 @@ export class Sound {
       const begin=events[first%events.length]?.time??0
       for(let i=first;i<vehicle.bumpCount;i++){
         const e=events[i%events.length]
-        const pan=(e?.side??vehicle.bumpSide??0)*(inside?.55:.35)
+        const pan=(e?.side??vehicle.bumpSide??0)*(inside?.55:.35)*field.across
         const intensity=e?.level??vehicle.bumpLevel??bump
         const delay=e?Math.max(0,Math.min(.15,e.time-begin)):0
         if(bay)loadKnock(this,e,open,pan,delay,inside)
@@ -343,7 +335,22 @@ export class Sound {
       }
     }
     splashSounds(this,vehicle,inside,mic)
+    roadSounds(this,vehicle,cam,mic)
     if(bay&&damage)hatchContact(this,vehicle,inside)
+    // FieldAudio collects all six donors together in Battle. Rally only
+    // needs a separate positional return after the first part comes off.
+    const panels=view&&!vehicle.spec?.battle&&damage?.panels
+    const gap=vehicle.elapsed-this.lastPanelTime
+    if(this.panelMix&&(!panels||gap<0||gap>.23)){
+      this.panelMix.dispose(t)
+      this.panelMix=null
+    }
+    if(panels&&gap>0&&gap<=.23){
+      this.panelMix??=fieldMix(this)
+      this.panelMix.listen(view,mic)
+      this.panelMix.panels(vehicle,this.lastPanelTime,inside)
+      this.panelMix.playPanels(rate,t)
+    }
     if(damage)contactSounds(this,vehicle,inside,mic)
     else if(vehicle.impactCount>this.lastCrash||impact>this.lastHit+.14){
       const pan=vehicle.hitSide*.58,level=Math.max(.19,impact)

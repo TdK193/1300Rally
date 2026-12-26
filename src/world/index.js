@@ -8,6 +8,9 @@ import * as THREE from 'three';
 import { Details,random } from './core.js';
 import { makeSky } from './sky.js';
 import { makeGround } from './terrain.js';
+import {bakeHorizon} from './horizon.js'
+import {distantShadows} from './distantShadows.js'
+import {bodyLight} from './canopy.js'
 import { makeRoad } from './road.js';
 import { makeFlora } from './flora.js';
 import {setPlantView} from './plantVisibility.js'
@@ -31,10 +34,10 @@ export function createWorld(scene,track,climate=localWeather(track),{survey,ston
   loader.itemStart('stage');
   const w={
     track,scene,group,climate,loader,survey,stones,wood,trees,yards,alpine:track.id==='balea',forest:track.id==='santa',
-    gorge:track.id==='bicaz',steppe:track.id==='dobrogea',
+    gorge:track.id==='bicaz',steppe:track.id==='dobrogea',pass:track.id==='transalpina',
     gravel:track.surface==='gravel',buildings:[],sightLines:[],mirrorDetail:new MirrorDetail(),
     shadowCentre:new THREE.Vector2(.5,.5),
-    range:track.id==='balea'?1020:track.id==='santa'?365:track.id==='bicaz'?538:track.id==='dobrogea'?1230:730,
+    range:track.id==='balea'?1020:track.id==='santa'?365:track.id==='bicaz'?538:track.id==='dobrogea'?1230:track.id==='transalpina'?1210:730,
     rand:random(track.length+961),
     put(mesh,range,always=false,mirrorRange=Infinity) {
       const bound=mesh.boundingSphere||mesh.geometry.boundingSphere;
@@ -49,11 +52,27 @@ export function createWorld(scene,track,climate=localWeather(track),{survey,ston
   w.cables=makeCables(w);
   makeLampRig(w);
   makeSky(w);
+  // The water and paint probes have no full-screen integration pass. Give the
+  // reflected road, trees and sky the visibility of the surrounding bank.
+  let clearDensity,reflectionFar=survey?4200:165
+  function reflectedAir(active){
+    if(!climate.inversion)return
+    const cover=active?1-climate.opening:0
+    if(active)clearDensity=scene.fog.density
+    scene.fog.density=active?Math.hypot(clearDensity,.0124*cover):clearDensity
+    w.hazeSky(cover)
+  }
   makeGround(w);
+  w.solar=bakeHorizon(w)
+  Object.assign(w.lampUniforms,w.solar?.uniforms)
   w.course=new Course(w.ground,w.creek);
   makeRoad(w);
   makeRoadside(w);
   makeFlora(w);
+  if(w.canopy){
+    w.lampUniforms.canopyCover={value:w.canopy.map}
+    w.lampUniforms.canopyFrame={value:w.canopy.frame}
+  }
   if(w.alpine)makeCableway(w);
   w.cables.finish();
   w.details.finish();
@@ -62,10 +81,11 @@ export function createWorld(scene,track,climate=localWeather(track),{survey,ston
     if(faces)makeSpectators(w,faces);
   }
   w.moveProps=propMotion(w.course);
+  w.distanceSun=distantShadows(track,chunks)
   loader.itemEnd('stage');
   let blocked
   return {
-    ready,
+    ready,lightAt:bodyLight(w),updateSun:w.distanceSun?.update,
     fitLighting:w.fitLighting,lamps:w.lampUniforms,shadowCentre:w.shadowCentre,
     blocked(eye,target){
       blocked??=sightLines(w)
@@ -73,9 +93,10 @@ export function createWorld(scene,track,climate=localWeather(track),{survey,ston
     },
     ground:w.ground,
     course:w.course,
-    reflectionFar:survey?4200:165,
+    get reflectionFar(){return reflectionFar},
     prepare(renderer){w.prepareWoodland?.(renderer)},
     capturing(enabled){
+      reflectedAir(enabled)
       w.captureSky(enabled);
       w.captureTrees(enabled);
     },
@@ -88,33 +109,53 @@ export function createWorld(scene,track,climate=localWeather(track),{survey,ston
     paths:w.paths,
     shallows:w.shallows,
     reflect(renderer,camera,s,quality,car,tier=0,showCar=true){
-      w.shallows?.capture(renderer,w,camera,s,quality,car,tier,showCar);
+      if(!w.shallows||climate.dynamic&&climate.wetness<.018&&track.id!=='transalpina')return
+      reflectedAir(true)
+      try{
+        w.shallows.capture(renderer,w,camera,s,quality,car,tier,showCar)
+      }finally{reflectedAir(false)}
     },
-    update(s,dt,camera,quality,car,view,mode,lights){
-      if(!view.excursion&&!view.field)w.paths?.update(s,view);
-      w.moveProps?.(view.wreckage,view.debris);
+    update(s,dt,camera,quality,car,view,mode,lights,vehicle,pack){
+      w.wake.update(climate,view,car,vehicle,pack)
+      w.showCuttings?.(view.history,view.time,s,camera.position)
+      if(!track.circuit&&!view.excursion&&!view.field)w.paths?.update(s,view);
+      const propsChanged=w.moveProps?.(view.wreckage,view.debris);
       w.disturbStream?.(view.excursion,view.time);
-      w.moveRails?.(view.barriers,view.time);
+      const railsChanged=w.moveRails?.(view.barriers,view.time);
       w.moveCrowd?.(camera,car,view,quality);
+      if(w.roadFilm){
+        w.roadFilm.weatherWetness.value=climate.wetness
+        w.roadFilm.drain.value.set(climate.drying,climate.ridgeSoak)
+        if(w.wetStone)for(const m of w.wetStone)m.roughness=.98-.32*climate.wetness
+      }
       w.updateSky?.();
       w.move?.(dt,view.rainClock);
+      w.updateCircuit?.(view,camera);
       w.waveFlags?.(s,view.rainClock);
+      w.windSock?.(view.rainClock)
       w.aimLights(dt,car,view,mode,lights);
       w.updateWoodland?.(dt,camera,quality,view.rainClock,
         mode===2&&(view.excursion||view.field)?camera.position.distanceTo(car.position)-1.12:0);
       w.shallows?.reset();
       const lod=setPlantView(w,camera,quality);
+      if(climate.inversion){
+        // In the small reflection cameras the air follows exp(-(d*k)^2).
+        // Beyond 3.5/k less than five millionths of direct light remains.
+        // Do not limit the actual camera, which can see *over* this fog.
+        const density=Math.hypot(scene.fog.density,.0124*(1-climate.opening))
+        reflectionFar=Math.min(4200,32*Math.ceil(3.5/(32*density)))
+      }
       for(const q of chunks){
         const dist=q.range*(q.always?1:lod)+q.radius;
         const distance=camera.position.distanceToSquared(q.center);
         q.mesh.visible=distance<dist*dist;
-        // Keep the entire skyline in both reflections. Only near-field
-        // details have a shorter reach than the full-resolution scene.
-        if(q.reflected&&q.nearSq!==Infinity){
-          if(distance<q.nearSq)q.mesh.layers.mask|=q.reflected
+        if(q.reflected&&(q.nearSq!==Infinity||climate.inversion)){
+          const reach=reflectionFar+q.radius+16
+          if(distance<q.nearSq&&(!climate.inversion||distance<reach*reach))q.mesh.layers.mask|=q.reflected
           else q.mesh.layers.mask&=~q.reflected
         }
       }
+      return propsChanged||railsChanged
     },
     dispose(){
       w.mirrorDetail.dispose()
@@ -122,6 +163,8 @@ export function createWorld(scene,track,climate=localWeather(track),{survey,ston
       w.cloudField?.dispose();
       w.cover?.dispose();
       w.scarp?.map.dispose();
+      w.solar?.map.dispose()
+      w.distanceSun?.dispose()
       w.disposeWoodland?.();
       const resources=new Set();
       w.disposeCrowd?.(resources);

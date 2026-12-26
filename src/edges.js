@@ -6,6 +6,13 @@ import {clamp} from './stages.js'
 
 // The centreline distances here are also used when the scenery is built.
 export function railSections(track){
+  if(track.circuit)return track.rails||[]
+  if(track.id==='transalpina')return [
+    [109,223,1],[336,535,1],[718,867,1],[952,1165,1],
+    [1152,1311,-1],[1369,1547,1],[1640,1802,1],[1942,2183,1],
+    [2221,2515,1],[2502,2692,-1],[2758,2988,1],[3047,3152,1],
+    [3234,3342,1],[3418,3685,1],[3707,3834,1]
+  ]
   if(track.id==='balea')return [
     [35,635,-1],[624,873,1],[864,1792,-1],[1780,1911,1],
     [1899,2106,-1],[2096,2192,1],[2181,track.length-14,-1],
@@ -61,7 +68,7 @@ export function resolveVerge(v,dt){
   const material='steel'
   const deflection=rail?clearance(v,rail,station):0
   if(deflection===Infinity){
-    if(distance>half+1.06&&distance<half+2.18&&outer*(v.u*sin+v.v*cos)>0)leaveRoad(v,outer)
+    if(!v.track.circuit&&distance>half+1.06&&distance<half+2.18&&outer*(v.u*sin+v.v*cos)>0)leaveRoad(v,outer)
     return
   }
   const edge=half+(onBridge?1.19:1.235+deflection)
@@ -97,5 +104,7 @@ export function resolveVerge(v,dt){
   v.u-=loss*side*sin+parallel*cos
   v.v-=loss*side*cos-parallel*sin
   v.rate=clamp(v.rate-side*arm*impulse/c.inertia,-2.31,2.31)
-  if(breakaway&&Math.abs(v.offset)>half+1.06)leaveRoad(v,side)
+  // Circuit runoff remains driveable after a splice tears. Only the
+  // mountain stage drops into the separate ravine simulation.
+  if(!v.track.circuit&&breakaway&&Math.abs(v.offset)>half+1.06)leaveRoad(v,side)
 }

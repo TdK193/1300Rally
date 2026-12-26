@@ -1,6 +1,6 @@
 # 1300Rally
 
-Choose from eight Dacias and 25 liveries. Drive a time trial or run all five stages for a combined time over 16.84 km. The routes through Bâlea, Păltiniș, Mărișel, Cheile Bicazului and Dobrogea are original courses inspired by Romanian roads. The stages use visual pace notes. Settings and best times are stored locally when the browser permits storage.
+Choose from eight Dacias and 25 rally liveries. Drive a time trial, run all six stages over 20.73 km, or race five AI drivers in **Rally Battle**. Each car has an extra reinforced Battle version. The routes through Bâlea, Păltiniș, Mărișel, Cheile Bicazului, Dobrogea and Transalpina are original courses inspired by Romanian roads. The stages use visual pace notes. Settings and best times are stored locally when the browser permits storage.
 
 ## Play on your computer
 
@@ -13,6 +13,12 @@ For offline play, run `npm run portable` and open `release/1300Rally.html`. This
 If a graphics or loading error appears, **Start light mode** keeps your saved graphics settings and car choice intact. This starts the original Dacia on the studio floor, limits the garage cache to one car, skips multisampling and starts at Low detail. Use **Restore standard graphics** on the title screen to leave light mode. To serve the built game locally, run `npm run build` then `npm run preview` and open the printed localhost address.
 
 The opening movie brings the selected car to the timing line before the countdown. The finish replays the last part of the actual run in slow motion and follows the car as it brakes past the line. Classification is already final at the crossing. Choose both movies, finish only or off under Settings → Stage movies. Restart goes straight to the countdown.
+
+Turn on **Dynamic weather** with **W** or the left stick button before a time trial, Full Rally or Battle. The forecast shows the order of conditions for that route. Fronts follow race time, so pausing, a time penalty or a replay won't move a shower. Grip changes under each tyre. A line dries ahead of the surrounding road and the spring on Transalpina keeps flowing in dry weather. Before the next Full Rally stage you can change the forecast again. Fixed and dynamic times, ghosts and Battle results are separate. A rally with mixed settings compares only with the same sequence of conditions.
+
+Try the chase camera on Dobrogea to see pale dust settle on the boot and wheel arches. On Păltiniș, put two wheels through a muddy verge and look for the heavier splatter on that side. Wet asphalt leaves finer streaks. Rain loosens the dust, but some of it turns to paste and takes longer to rinse away. **J** washes the windscreen only. Recovering the car keeps the dirt. A new stage starts clean.
+
+With finish movies enabled, the director follows the finish or retirement with up to three highlights from your run. **Right** advances to the next shot. **Enter** skips to the result. Press **H** there to watch them again, even if you turned movies off.
 
 ## License and contributions
 
@@ -37,6 +43,7 @@ Each countdown highlights the camera, restart and road recovery keys in gold. Th
 | Hold to look back | X or right stick down |
 | Show or hide gloved hands in the driver’s-eye view | G |
 | Cycle automatic, fast and off for the wipers | V |
+| Wash the windscreen and wipe twice | J |
 | Switch the rally lamps | L |
 | Recover with a five-second penalty | Backspace |
 | Restart stage | R |
@@ -50,7 +57,9 @@ Each countdown highlights the camera, restart and road recovery keys in gold. Th
 
 Hold the throttle during the countdown to bring up the revs. The clutch takes up the load on GO. A gentler start helps on wet gravel. All cars use a simulated clutch and flywheel. The R100 has a limited-slip front differential.
 
-Standard gamepads use the left stick for steering, triggers for throttle and brake, bottom face button for the handbrake and shoulder buttons for shifts. Press the left or right stick for wipers or lamps. On supported pads **Controller vibration** adjusts road chatter, tyre slip, bumps and impacts. Set it to 0% to disable it.
+Standard gamepads use the left stick for steering, triggers for throttle and brake, bottom face button for the handbrake and shoulder buttons for shifts. Press the left or right stick for wipers or lamps. Press D-pad up to wash the windscreen. On supported pads **Controller vibration** adjusts road chatter, tyre slip, bumps and impacts. Set it to 0% to disable it.
+
+In **Settings**, use **Surface detail** to turn the individual stones, branch strikes, mud and splashes up or down. Try 125% with headphones for a louder floorpan. The **Tyres & suspension** control sets the overall level of these sounds, tyre noise and landings. **Weather & ambience** includes the crowds and rain.
 
 **Pace notes** show the direction and the tightest part of the bend, from 1 (tight) to 6 (fast). **Tightens** means the radius decreases towards the exit. **Opens** means it increases. A blue **Water** warning marks a major flow across the line. Brake before turning and keep the steering smooth through the water. A second arrow lets you plan the line through linked bends. Inspect the elevation graph before starting to see where each turn falls on the climb or descent.
 
@@ -109,7 +118,9 @@ Open **Garage → Rear ¾** to see the boot lid, registration recess, fuel cap, 
 
 **Settings → Graphics** defaults to **Auto** for new players. It starts at High and aims for 60 fps. If the browser falls behind, the game first relies on temporal antialiasing and can then lower the scenery resolution. The cabin, instruments and UI stay at full output resolution. Saved presets stay in effect. Choose **High** for fixed render quality or photos. The simulation always runs at 120 Hz.
 
-Auto and High use per-pixel motion blur, depth-based contact shadows, moving banks of mist and reflections on wet roads where the graphics hardware supports floating point render targets. Look for sun breaking through the rain on the final approach to Păltiniș. Weather and traction are repeatable between runs. Medium keeps local reflections in the Dacia and skips the more expensive race effects. Low also turns off dynamic shadow maps. Use **Settings → Motion blur** to adjust the shutter independently of camera motion. Press I to check the frame rate and the current scenery resolution on Auto.
+The sun casts shadows across hillsides, the road and the car. Near shadows follow moving bodywork and soften with distance from the ground. Beyond them, the game caches shadows from solid scenery and samples the terrain and tree cover. Watch the light move over the dashboard as you leave the trees.
+
+On Transalpina, every preset draws the same banks of fog. Low and Medium use fewer samples, and the game can draw the mist even without floating point colour buffers. Low drops the live shadow map. Auto and High add motion blur and depth-based contact shadows on supported hardware. Weather and traction are repeatable between runs. Use **Settings → Motion blur** to adjust the shutter. Press I to check the frame rate and the current scenery resolution on Auto.
 
 Terrain tiles share their edge vertices even where the mountains switch to a coarser mesh. This also applies to the low-detail slopes seen in water. Trees blend from individual branches into distant silhouettes as the car moves. Grass, wildflowers and sunflower rows recede plant by plant. Directional shadows fade into the broader shade of the canopy.
 
@@ -119,9 +130,21 @@ Hold **X** or pull the right stick down to look behind you while driving. The tw
 
 ## Stage selection
 
-The photographs for all five stages come from the game and match the livery selected in the garage. Move the pointer across the elevation profile to see the distance, corner and slope at any point on the map. Tab to the profile for keyboard inspection. Left and right move 10 metres, up and down move 100 metres. Home and End go to the start and finish. You can inspect any stage in Full Rally. The event always starts at Bâlea.
+The photographs for all six stages come from the game and match the livery selected in the garage. Move the pointer across the elevation profile to see the distance, corner and slope at any point on the map. Tab to the profile for keyboard inspection. Left and right move 10 metres, up and down move 100 metres. Home and End go to the start and finish. You can inspect any stage in Full Rally. The event always starts at Bâlea.
 
 Small groups watch from the start, the finish and selected bends. Some wave, others follow the car through a camera. They move out of danger if the car slides towards them, even in reverse or during a roll. The escape paths stay in the stage replay. Spectators cannot be hit and never slow or damage the car.
+
+## Rally Battle
+
+Choose **Rally Battle**, pick a car, a circuit and a difficulty, then press **Enter** to start. At the Brașov truck works, watch for puddles on the wet 1.12 km asphalt loop. On the 1.04 km gravel circuit through the Buzău oil fields, leave braking room over the crests. Both circuits are original designs.
+
+Six cars start together. The last car on each lap is out as soon as the others cross the line. A mechanical retirement knocks a car out immediately, so the race can end in fewer than five laps. The last running car wins. You can trade paint, draft down the straight and push rivals wide. Damaging a guard exposes that side of the car to harder hits.
+
+**Backspace** requests a return to the course in a gap in traffic. The car stays damaged. **Rematch** keeps the field. The game stores your best lap, best placing, starts and wins separately for each car, circuit and difficulty. Battle results leave stage and full-rally times untouched.
+
+Press **T** during a Battle or choose **Watch replay** at the results. **Q / E** and the six car numbers switch drivers. Use **J / L** to jump to passes, heavy hits, panel losses and eliminations. Pause first to land on the exact moment. Each car has its own cockpit, hood, chase and shoulder cameras. **5** returns to the trackside director. **V** saves a local clip with positional engine and impact sounds. If the driver you pick was already out, the replay goes back to their final seconds.
+
+Battle keeps roughly ten minutes in memory. All six cars share one recording of the race, including broken barriers and loose wheels. Watching a rival or making a clip leaves the live race and your score intact.
 
 ## Damage and service
 
@@ -129,7 +152,11 @@ Impacts can crease the bonnet or boot, crush a lamp, puncture a tyre, bend the s
 
 The 1100 S has the engine and radiator in the tail. The camera mix follows the rear-mounted intake, while the exhaust still points aft. A ruptured cooling pack releases a short spray of pressurised coolant from the damaged side, then vents as it heats up. Empty and submerged radiators cannot make steam. A repair seals the leak, even when a crease remains.
 
-A hard impact can tear one end of a bumper off its mount, bend the suspension into the arch or release the bonnet or boot latch. The loose pieces bounce on rough ground. Side and rear glass fracture independently. Service secures the mounts and replaces damaged glass. The frame, radiator support and outer pressings fold around the impact. Rewinding the replay restores the panel and glass state at that instant.
+A hard impact can buckle the bonnet, tear off a bumper or fling a lid clear. You can see the engine through the opening, or the strapped spare if you lose the luggage lid. A side hit can break a door latch, leaving the door swinging and sagging on its hinges. Landing upside down can crush one side of the roof. Side and rear glass fracture independently.
+
+A bent arm pulls the wheel inwards or pushes it back in the arch. The tyre and suspension then work from the displaced position. A complete failure can tear the wheel off and leave the hub scraping the road. Rear impacts and heavy landings can break exhaust hangers. The loose pipe swings over bumps and scrapes when it touches down.
+
+Taking service between stages replaces lost panels, secures the doors and exhaust and fixes the running gear. The remaining creases stay visible. Rewinding a stage replay restores the damage at that instant.
 
 A torn brake hose, damaged steering rack or bent suspension can pull the car to one side. Low oil pressure or overheating under sustained load can seize the engine. A collapsed suspension, failed transmission, destroyed engine or structural failure ends the attempt. The engine cuts out and the car coasts to a stop. The retirement screen identifies the fault. Replay, photo mode and restart remain available, but a retired run cannot be scored or repaired.
 
@@ -159,11 +186,21 @@ For a visual check, open `/tools/drive.html` on the development server. Press 1�
 
 Register new cars in `src/cars/index.js`. Each needs a unique results ID, a dynamics profile, camera and lighting settings, and cockpit and exterior factories. The title, garage and chase view use the same exterior.
 
+`src/deposits.js` tracks dust, mud, silt, grit and moisture per wheel at 120 Hz. Spray from other Battle cars can also coat the nose. `src/cars/roadCoat.js` projects a shared texture in car coordinates and changes the colour, roughness and shine of the underlying material. The bonnet camera uses the same deposits. A torn-off part keeps its own snapshot. Replay seeks restore all four corners from the simulation.
+
 The 1300 Break shares its engine recordings with the standard saloon. The open load bay adds a pair of broad resonances near 61 and 127 Hz and short stereo reflections to engine and road sounds. These are estimates based on the 3D cabin dimensions, informed by [vehicle interior cavity research](https://cdn.mediavalet.com/usva/roush/--HHbNQdD0uJED_AFqazIA/-ZCJLpegHEuv-aov-CXbbw/Original/CAEInteriorCavityModelVal.pdf), without acoustic measurements of a period Dacia. A loose tailgate admits wind and dampens the resonances. The rear suspension and latch motion trigger the trim rattle and closing sounds. The rain recording stays on a separate channel.
 
 River entry uses layered effects generated with Sound, triggered by the first sections of bodywork to hit the water. Running water follows the channel around the listener. Coolant pressure, temperature and submersion control the sound and visible plume from a split radiator.
 
-OpenAI Sound supplied 28 generated effects. The in-game mix uses 73 cues edited from those sources, all in one local 24 kHz PCM bank. The engine sounds are interpretations. Eleven loops follow the firing rate of the four-cylinder engines, with throttle and transmission load controlling the balance of intake, exhaust and valve noise. Gear whine follows the driven axle through wheelspin and lockup. The stereo roof rain keeps its pitch and bypasses the vehicle compressor. Gravel and spray follow contact at each wheel arch. Settings provides separate engine, tyre and weather levels. The same mix runs in replays and exported clips. See [audio credits](public/audio/credits.txt).
+OpenAI Sound supplied 38 generated effects. The in-game mix uses 100 cues edited from those sources, all in one local 24 kHz PCM bank. The engine sounds are interpretations. Eleven loops follow the firing rate of the four-cylinder engines, with throttle and transmission load controlling the balance of intake, exhaust and valve noise. Gear whine follows the driven axle through wheelspin and lockup. The stereo roof rain keeps its pitch and bypasses the vehicle compressor. Gravel and spray follow contact at each wheel arch.
+
+Try clipping the verge at Păltiniș. A low fern brushes the sill and a branch higher up can slap the door. The tyres keep throwing mud for a short distance after you pull back onto the road. On Dobrogea, listen for a stone skipping across the floor. In Battle, grit and spray from the car ahead can hit the windscreen. A wheel entering deep water sends up a splash, then settles into a steady hiss.
+
+The engine echoes between rock faces and under the roof of the Bicaz tunnel. An open door or broken window lets wind through on that side. Losing the engine lid changes the sound at the rear on the 1100 S and at the front on the other cars.
+
+A pass moves nearby grass and branches. A cut through the verge can leave clumps of wet earth and stone on the next car’s line. All six Battle cars share the tyre marks, dirt and damaged scenery. Screen dirt builds up from the wheels and from following cars. The washer jets and blades clean the swept area and leave the wiper setting alone. Fans wave flags, take photographs and cheer as the car passes.
+
+Loose bodywork sounds from the point of impact. A bonnet lands with a broad slap, a bumper clanks and later bounces make shorter taps. Dirt adds a scatter of gravel. Replays and exported clips use the same mix as a live run. See [audio credits](public/audio/credits.txt).
 
 The simulation runs at 120 Hz. Four contact patches sample the same road, depressions and water levels used by the scenery. Each wheel has its own load, speed, steering angle and combined longitudinal and lateral grip. The handbrake acts on the rear wheels. The sprung body responds to axle travel and weight transfer. Beyond the shoulder, all four tyres sample the surrounding ground. Momentum carries the car over the verge and you can steer back wherever the ground allows. To finish a stage, drive between the timing posts. Tyre and suspension parameters are driving approximations.
 
@@ -228,8 +265,10 @@ On Păltiniș, compacted wheel paths and loose gravel change each tyre’s grip 
 
 **Dobrogea** runs 3.49 km on pale gravel through the Tulcea hills above Lake Razim. A dry crosswind carries fine dust across the fields. Straw bales, trellises and painted farm fences react to impacts. The sunflower plots, village gardens and small reed-roofed houses are original placements. The landscape draws on [Raliul Deltei](https://www.automarket.ro/cnr/reportaj-raliul-deltei-2013-i-cupa-dacia-klar-51378.html) and the [traditional homestead at Enisala](https://www.icemtl.ro/obiective/muzeul-satului-nord-dobrogean-enisala/).
 
-The five-stage rally has its own record. Earlier individual stage times stay with their routes and cars.
+**Transalpina** climbs 225 metres over 3.90 km from Rânca. Turn on the lamps in the first hollow, watch for the second strip of fog above the trees, then look for the Salvamont hut and windsock on the ridge. As the road dries, a spring sends water diagonally across the racing line at 3.53 km. Each tyre picks up the change in grip as it reaches the water. The climb and roadside buildings are hand-built. Terrain samples around Rânca supply the distant Parâng skyline, with exaggerated relief for visibility. The [Rânca photographs](https://planiada.ro/destinatii/gorj/statiunea-ranca-587), [Transalpina gallery](https://muntiiromaniei.ro/drumuri-montane-in-romania-transalpina-dn67c/) and [view of the pastures](https://commons.wikimedia.org/wiki/File%3ATransalpina.JPG) informed the scenery.
+
+The six-stage rally has its own record. Earlier five-stage times stay in browser storage, and unchanged individual stages keep their existing records.
 
 Contains modified Copernicus Sentinel data 2024. The GLO-30 elevation model was produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA&#59; all rights reserved. See the [terrain credits](public/topography/credits.txt) for scene IDs and processing details.
 
-The title uses the live Dacia on a short, fully modelled forest liaison road. The route selection and stage loading photographs show each playable paint on all five stages. Woven start and finish banners, Romanian flags, timing boards and straw barriers mark the control areas. Each road carries on beyond the timing line. Poly Haven supplied CC0 scans, environment maps and a distant Alpine skyline. Individual sources are listed in [ground credits](public/ground/credits.txt), [road credits](public/road/credits.txt) and [environment credits](public/env/credits.txt). The portable file embeds these credits and the Three.js and font licenses.
+The title uses the live Dacia on a short, fully modelled forest liaison road. The route selection and stage loading photographs show each playable paint on all six stages. Woven start and finish banners, Romanian flags, timing boards and straw barriers mark the control areas. Each road carries on beyond the timing line. Poly Haven supplied CC0 scans, environment maps and a distant Alpine skyline. Individual sources are listed in [ground credits](public/ground/credits.txt), [road credits](public/road/credits.txt) and [environment credits](public/env/credits.txt). The portable file embeds these credits and the Three.js and font licenses.

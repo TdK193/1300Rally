@@ -1,6 +1,7 @@
 import {material,seq,mix,pi} from './extSurface.js'
 import {headlamp} from './bonnet.js'
 import {lensInset} from './stampings.js'
+import {lampInputs} from '../coachworks/lens.js'
 
 // The fluted plate redirects a ray into a silvered paraboloid. Keep the
 // optical axis near the direction of travel even where the sheet metal
@@ -103,9 +104,7 @@ const opticalCode=/* glsl */ `
 `
 export function pressedLens(){
   const m=material('Fluted headlights',0xbec5c8,.128,.26,{emissive:0xffddaa,emissiveIntensity:0})
-  const inputs=m.userData.optics={
-    lampProbe:{value:null},lampLocal:{value:0},lampWet:{value:0}
-  }
+  const inputs=lampInputs(m)
   m.onBeforeCompile=shader=>{
     Object.assign(shader.uniforms,inputs)
     shader.vertexShader='varying vec2 cutUV;varying vec3 forwardEye,upEye;\n'+shader.vertexShader
@@ -137,7 +136,7 @@ export function fitHeadlight(b,m,s){
     const a=1-Math.min(1,Math.min(v,1-v)/ry)
     return mix(rx*(1-Math.sqrt(Math.max(0,1-a*a))),lensInset(v,inner),.69)
   }
-  const along=seq(24),rows=seq(32,-pi*.5,pi*.5).map(a=>.5+.5*Math.sin(a))
+  const along=seq(b.compact?8:24),rows=seq(b.compact?12:32,-pi*.5,pi*.5).map(a=>.5+.5*Math.sin(a))
   const plate=(u,v)=>[mix(side(v,s<0),1-side(v,s>0),u),v]
   const at=(u,v,flange=0,depth=0)=>{
     const [x,y]=plate(u,v)

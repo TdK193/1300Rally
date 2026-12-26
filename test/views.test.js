@@ -166,7 +166,7 @@ test('cockpit, hood, chase and shoulder cameras move between distinct positions 
   const renderer = Object.assign(Object.create(RallyRenderer.prototype),{
     car, cam, mirrors, frame:0, quality:'high',
     ext:{root:body,mirrors:optics,update(){}}, marker:new Object3D(),
-    world:{update(){},reflect(r,c,s){reflected.push([c===cam,s])},rearView(active){captures.push(active)}},
+    world:{lightAt(_,out){return out.setScalar(0)},update(){},reflect(r,c,s){reflected.push([c===cam,s])},rearView(active){captures.push(active)}},
     cockpit:{update(view){seen.push(view)}},
     illumination:{sample(){return vehicle.climate}},
     roadAhead:new Vector3(),sun:new DirectionalLight(),sunVector:new Vector3(-90,120,65),

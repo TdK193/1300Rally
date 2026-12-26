@@ -1,4 +1,5 @@
 import {immerse} from './immersion.js'
+import {stubRadius} from './hubs.js'
 import {checkCarrier} from './carrier.js'
 import {clearRoof} from './debris.js'
 import {sphereContact,breakLoose} from './scenery.js'
@@ -7,6 +8,8 @@ import {Euler,Vector3 as V,Quaternion} from 'three'
 import {stagePoint,clamp} from './stages.js'
 import {strike} from './damage.js'
 import {touring} from './runningGear.js'
+import {profiles} from './cars/coachworks/profiles.js'
+import {crushedHull} from './roofDamage.js'
 
 // A breach releases the car from road coordinates. The station is held at
 // the last driven point, even when the car lands beside a lower hairpin.
@@ -41,7 +44,7 @@ export function leaveRoad(v,side){
   // The airborne frame already contains the full sprung-body pose.
   // Retain only the wheel's suspension travel across that change of basis.
   for(const [i,t] of v.tyres.entries()){
-    const hub=v.heave+v.ride.pitch*c.wheelbase*(t.front?.5:-.5)-v.ride.roll*t.arm
+    const hub=v.heave+v.ride.pitch*(c.wheelbase*(t.front?.5:-.5)-t.setback)-v.ride.roll*t.arm
     v.wheelDrop[i]=clamp(v.wheelDrop[i]-hub,-k.droop,k.jounce)
   }
   v.field=null
@@ -96,6 +99,19 @@ const shells={
     [.714,1.046,.748,.091],[.714,1.053,1.56,.092],[.703,1.048,2.24,.098]],
     [0,.366,-1.65,.147],[0,.349,1.338,.16],[0,.648,2.216,.135])
 }
+// Strike lists are immutable and shared by replay snapshots. Rebuild the
+// contact shape only when a new set of dents reaches this car.
+const hullCache=new WeakMap()
+function contactHull(c,strikes){
+  const family=c.loads?.key
+  const form=shells[family]||(c.estate?longRoof:hull)
+  if(!strikes.length)return form
+  const cached=hullCache.get(strikes)
+  if(cached?.form===form&&cached.battle===c.battle)return cached.points
+  const points=crushedHull(form,profiles[family],c,strikes)
+  hullCache.set(strikes,{form,battle:c.battle,points})
+  return points
+}
 const inverseRotation=new Quaternion(),stepRotation=new Quaternion()
 const spin=new V(),direction=new V(),normal=new V(),point=new V(),arm=new V(),contact=new V()
 const cross=new V(),action=new V(),response=new V(),local=new V(),omega=new V(),bodyUp=new V()
@@ -144,7 +160,9 @@ function resolve(v,x,y,z,r,wheel,dt,penetration,obstacle){
   arm.addScaledVector(normal,-r)
   angular(f,f.momentum,spin)
   contact.crossVectors(spin,arm).add(f.velocity)
-  const speed=-normal.dot(contact),atTyre=wheel>=0
+  // After upright failure the exposed stub hits as metal, not rubber.
+  // Keep the smaller contact sphere, without restoring wheel grip or spin.
+  const speed=-normal.dot(contact),atTyre=wheel>=0&&!v.tyres[wheel].bare
   const depth=Math.max(0,penetration-(atTyre?.026:.004))
   const mass=effective(f,normal,c.mass)
   const energy=speed>0?.5*mass*speed**2:0
@@ -229,18 +247,18 @@ export function stepExcursion(v,input,dt){
   if(v.carrier&&!v.carrier.body)checkCarrier(v,angular(f,f.momentum,omega))
   let count=0
   for(let i=0;i<4;i++){
-    const t=v.tyres[i],radius=c.wheelRadius-.046*(t.flat||0)
+    const t=v.tyres[i],radius=t.bare?stubRadius:c.wheelRadius-.046*(t.flat||0)
     t.vertical=t.normal=t.lift=t.wash=t.depth=t.water=0
     const down=(c.suspension||touring).droop
     v.wheelDrop[i]+=(-down-v.wheelDrop[i])*(1-Math.exp(-dt*12))
-    count+=hitGround(v,t.arm,radius+v.wheelDrop[i],c.wheelbase*(i%2?.5:-.5),
+    count+=hitGround(v,t.arm,c.wheelRadius+v.wheelDrop[i]-.046*(t.bare?0:t.flat||0),c.wheelbase*(i%2?.5:-.5)+t.setback,
       radius*(.66+.34*Math.abs(bodyUp.y)),i,dt)
     t.speed*=Math.exp(-dt*(.24+v.brake*19))
     t.spin+=t.speed*dt/radius
     v.wheelSpin[i]=t.spin
     v.wheelSteer[i]=t.front?v.steer:0
   }
-  const form=shells[c.loads?.key]||(c.estate?longRoof:hull)
+  const form=contactHull(c,v.condition.strikes)
   for(const [x,y,z,r] of form)count+=hitGround(v,x,y,z,r,-1,dt)
   if(v.carrier?.body)clearRoof(v.carrier.body,f,angular(f,f.momentum,omega))
   const localV=local.copy(f.velocity).applyQuaternion(inverseRotation)
@@ -255,7 +273,8 @@ export function stepExcursion(v,input,dt){
   if(age>=recoveryDelay||f.rest>1.45&&age>2.6){
     // Keep an undriveable car where it came to rest in the water. A
     // pointless recovery would lose the final pose in photos and replays.
-    if(f.wetMask&&v.condition.failure){
+    // Battle recovery needs to find a clear lane among moving cars.
+    if(v.sharedWorld||f.wetMask&&v.condition.failure){
       f.stranded=true
       return
     }

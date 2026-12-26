@@ -115,7 +115,11 @@ function arms(rig,p,a,kit,speed,cycle,cheer,t,yaw,size,focus){
     shoulder.set(.179*s*kit.size,.202+.042*lift,.006+.027*focus*Number(camera)).applyMatrix4(torso)
     const crossed=kit.belt&&s===1&&!leader&&!camera
     const offset=.026*sin(t*1.12+p.seed)
-    if(carrying){
+    if(p.flag&&s>0){
+      // Keep the flagstaff clear of the head, also when turning to flee.
+      wrist.set(.38+.102*sin(t*4.77+p.step*11),.26+.37*lift-.26*speed,.276+.087*speed)
+        .applyMatrix4(torso)
+    }else if(carrying){
       if(camera)wrist.set(s*.091,-.07,.004).applyMatrix4(rig.bones[15].matrixWorld)
       else wrist.set(.073,-.098,-.041).applyMatrix4(rig.bones[15].matrixWorld)
     }else{
@@ -129,7 +133,7 @@ function arms(rig,p,a,kit,speed,cycle,cheer,t,yaw,size,focus){
     }
     aim.set(s*(.154+.042*cos(cycle*TAU)),.095+.185*movement,.258+.255*movement)
       .applyMatrix4(torso)
-    if(!carrying)wrist.lerp(aim,speed)
+    if(!carrying&&!(p.flag&&s>0))wrist.lerp(aim,speed)
     axis.subVectors(wrist,shoulder)
     if(axis.length()>.557*size)wrist.copy(shoulder).addScaledVector(axis.normalize(),.557*size)
     const out=s*(.32+.63*lift+.23*speed)
@@ -138,7 +142,9 @@ function arms(rig,p,a,kit,speed,cycle,cheer,t,yaw,size,focus){
     bend(shoulder,wrist,.302*size,.264*size,elbow)
     span(rig,j,shoulder,elbow,size,.302,yaw)
     span(rig,j+1,elbow,wrist,size,.264,yaw)
-    if(carrying){
+    if(p.flag&&s>0){
+      orient(rig,j+2,wrist,-1.69,yaw-.24,-.08,size)
+    }else if(carrying){
       orient(rig,j+2,wrist,camera?-2.74:-2.1,yaw+s*.24,-s*.13,size)
     }else{
       palm.copy(rig.bones[j+1].matrixWorld)

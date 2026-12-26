@@ -16,6 +16,52 @@ function setup(){
   return {camera,car,frames:new FrameHistory()}
 }
 
+test('all five opponents track their own motion through camera moves, culls and cuts',()=>{
+  const {camera,frames}=setup()
+  const u=frames.uniforms
+  const grid=Array.from({length:5},(_,i)=>{
+    const root=new Object3D()
+    root.position.set(1+2*i,1,-2*i)
+    root.userData.shutterBounds=new Vector4(.89,1.56,-2,2+i*.05)
+    return {root}
+  })
+  const start=(cut=false)=>frames.start(camera,0,1280,720,null,cut,1280,720,1,grid)
+  const end=()=>frames.complete(camera,0,null)
+  const zero=new Matrix4().multiplyScalar(0)
+  start()
+  assert.equal(u.fieldSize.value,5)
+  const original=grid.map(({root})=>camera.projectionMatrix.clone().multiply(camera.matrixWorldInverse).multiply(root.matrixWorld))
+  end()
+  grid.forEach(({root},i)=>{root.position.z-=.1*i;root.rotation.y=.06*i})
+  camera.position.z-=.29
+  start()
+  for(let i=0;i<5;i++){
+    const root=grid[i].root
+    const toEye=camera.matrixWorldInverse.clone().multiply(root.matrixWorld)
+    check(u.fieldBounds.value[i],root.userData.shutterBounds)
+    check(u.eyeToField.value[i].clone().multiply(toEye),new Matrix4())
+    check(u.fieldPrevious.value[i].clone().multiply(toEye),original[i])
+  }
+  end()
+  grid[1].root.visible=false
+  grid[3].root.position.z=-156
+  start()
+  assert.equal(u.fieldSize.value,3)
+  check(u.fieldBounds.value[2],grid[4].root.userData.shutterBounds)
+  end()
+  grid[1].root.visible=true
+  start()
+  check(u.fieldPrevious.value[1],zero)
+  end()
+  start(true)
+  for(let i=0;i<u.fieldSize.value;i++)check(u.fieldPrevious.value[i],zero)
+  end()
+  frames.start(camera,0,1280,720,null)
+  assert.equal(u.fieldSize.value,0)
+  end()
+  frames.dispose()
+})
+
 test('a stopped car keeps a centred lens through rest, launch, braking and reverse',()=>{
   const {camera,car,frames}=setup()
   const lens=camera.projectionMatrix.clone()

@@ -2,33 +2,38 @@ import {hardLanding} from './damage.js'
 import {coldWheel} from './rubber.js'
 import {solveRide} from './runningGear.js'
 import {clamp,mix} from './stages.js'
-import {bedSample,hollowDepth,jointHeight,roadWetness,smooth} from './surface.js'
-import {sampleWater} from './hydrology.js'
+import {bedSample,hollowDepth,jointHeight,smooth} from './surface.js'
+import {sampleFilm,sampleWater} from './hydrology.js'
 import {noise} from './noise.js'
+import {wrapStation} from './offroad.js'
 
 export function newTyres(spec,climate,previous){
   // Order follows the mesh and the four spray outlets. FL, RL, FR, RR.
   return Array.from({length:4},(_,i)=>({
     ...coldWheel(spec,climate,i,previous?.[i]),
-    front:!(i%2),side:i<2?-1:1,arm:spec.track*(i<2?-.5:.5),
+    front:!(i%2),side:i<2?-1:1,arm:spec.track*(i<2?-.5:.5),setback:0,inset:0,bare:false,
+    gritRun:0,gritGap:[3.8,14.7,9.3,25.2][i],scoop:0,wave:0,waveAt:0,
     bed:{},cut:{},contact:null,station:null,road:0,lastRoad:0,camber:0,stroke:0,flex:0,shear:0,trailLength:0,aligning:0,velocity:0,damper:0,spring:0,initialized:false,
-    load:0,grip:0,normal:1,loose:0,shoulder:0,water:0,wet:0,spin:0,speed:0,slip:0,angle:0,
+    // Keep the wheel layout stable when the first car runs onto the verge.
+    load:0,grip:0,normal:1,loose:0,shoulder:0,soil:0,soilHeight:0,water:0,wet:0,spin:0,speed:0,slip:0,angle:0,
     depth:0,freeDepth:0,lift:0,wash:0,waterDrag:0,trail:undefined,fx:0,fy:0,rolling:false,compression:0
   }))
 }
 
 function sample(v,t,s,x,plane){
   const gravel=v.track.surface==='gravel',realRoad=!!v.track.points
-  const wet=roadWetness(v.track,s,x,v.climate.wetness)
+  const wet=sampleFilm(v.track,s,x,v.climate.wetness,v.climate)
   const half=v.track.width*.5
   const shoulder=smooth(-.15,.42,Math.abs(x)-half)
   t.shoulder=shoulder
   t.loose=gravel?1:shoulder
+  t.tracked=v.history?.grit(s,x)??0
+  if(!gravel)t.loose=Math.max(shoulder,.67*t.tracked)
   let height=0,base=0
   t.water=t.depth=0
   if(realRoad){
     const d=clamp(x,-half,half)
-    const bed=bedSample(s,d,half,gravel,t.bed)
+    const bed=bedSample(s,d,half,gravel,t.bed,v.track)
     const q=v.track.sample(s)
     if(gravel)t.loose=1-.135*bed.rut*(1-shoulder)
     base=q.y+q.bank*x+bed.height+jointHeight(v.track,s)
@@ -89,11 +94,12 @@ export function followRoad(v,p,dt){
   let water=0,gravel=0,shoulder=0,rough=0
   const speedFactor=clamp(a/16,.1,1)
   for(let i=0;i<4;i++){
-    const t=v.tyres[i],forward=(t.front?.5:-.5)*spec.wheelbase
+    const t=v.tyres[i],forward=(t.front?.5:-.5)*spec.wheelbase-t.setback
     const x=v.offset+t.arm*cos+forward*sin
-    const s=v.s+forward*cos-t.arm*sin
+    const raw=v.s+forward*cos-t.arm*sin
+    const s=v.track.circuit?wrapStation(v.track,raw):raw
     const prev=t.contact
-    sample(v,t,s,x,p.y+p.slope*(s-v.s)+p.bank*x)
+    sample(v,t,s,x,p.y+p.slope*(raw-v.s)+p.bank*x)
     // Detect crossings rather than membership. At speed a physics step
     // can span a joint. Both wheel paths may cross it in the same step.
     if(v.track.bridge&&t.station!==null&&a>1.3){
@@ -123,7 +129,7 @@ export function followRoad(v,p,dt){
       t.initialized=true
       v.wheelDrop[i]=t.lastRoad=hit?0:t.road
     }
-    v.waterByWheel[i]=mix(t.water,v.waterByWheel[i],fade)
+    v.waterByWheel[i]=t.bare?0:mix(t.water,v.waterByWheel[i],fade)
     water+=v.waterByWheel[i]
     gravel+=t.loose
     shoulder+=t.shoulder

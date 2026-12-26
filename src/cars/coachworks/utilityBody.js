@@ -88,12 +88,14 @@ function cargo(b,m,p,gate,e){
       b.grid(transfer('4x4',2.36),4,4,four)
     }
     const front=p.frontArch[0]-p.axle+.061,back=p.axle-p.rearArch[0]-.066
-    if(!p.raid)for(const [a,bz] of [[front,p.door[0]-.019],[p.door[0]+.012,back]]){
+    const join=p.post[0]+.012
+    if(!p.raid)for(const [a,bz] of [[front,join-.012],[join+.012,back]]){
       // Broad flat rubbing strip with a chamfer along both edges.
+      const strip=a===front&&b.doors?b.doors.get(s,0):b
       const lift=[[-.031,-.001],[-.027,.009],[-.018,.013],[.018,.013],[.027,.009],[.031,-.001]]
       const mould=(z,[h,d])=>[s*(p.sideWidth(z,.508+h)+d),.508+h,z]
-      b.grid(m.slats,seq(26,a,bz),lift,mould)
-      for(const z of [a,bz])b.grid(m.slats,1,lift,(u,[h,d])=>mould(z,[h,d*u]))
+      strip.grid(m.slats,seq(26,a,bz),lift,mould)
+      for(const z of [a,bz])strip.grid(m.slats,1,lift,(u,[h,d])=>mould(z,[h,d*u]))
     }
     const cap=p.sideWidth(.782,.771)
     b.cyl(m.rubber,[s*(cap+.004),.771,.782],.057,.011,'x',32)
@@ -109,9 +111,20 @@ function cargo(b,m,p,gate,e){
     [.384,1.453,.44],[.586,1.437,.441],[.612,1.38,.447],[.6,1.015,.509]],.013,9,47)
   b.box(inner,[0,1.019,.471],[1.436,.026,.057],.011)
   const tail=p.tail
-  b.box(inner,[0,.511,tail-.056],[1.531,.24,.093],.012)
-  b.box(inner,[0,.565,tail-.003],[1.29,.15,.025],.011)
-  b.box(rail,[0,.622,tail-.025],[1.34,.042,.053],.009)
+  // The wraparound bumper hides this channel until a crash. Sample both
+  // halves of the section even on rivals so no broad face can bridge a
+  // dent, burying the registration plate and the broken bumper horns.
+  const crossmember=(mat,y,z,w,h,d,r)=>{
+    const a=w/2,k=h/2,t=d/2
+    const rim=[[-k+r,t],[0,t],[k-r,t],[k,t-r],[k,-t+r],[k-r,-t],[0,-t],[-k+r,-t],[-k,-t+r],[-k,t-r],[-k+r,t]]
+    for(const s of [-1,1]){
+      b.grid(mat,Math.ceil(a/.061),rim,(u,[dy,dz])=>[a*(s<0?u-1:u),y+dy,z+dz])
+      b.grid(mat,1,rim,(u,[dy,dz])=>[a*s,y+dy*u,z+dz*u])
+    }
+  }
+  crossmember(inner,.511,tail-.056,1.531,.24,.093,.012)
+  crossmember(inner,.565,tail-.003,1.29,.15,.025,.011)
+  crossmember(rail,.622,tail-.025,1.34,.042,.053,.009)
   for(const s of [-1,1]){
     b.box(inner,[s*.711,.789,tail-.05],[.16,.452,.083],.018)
     // One upright lamp per side, flush in the painted corner post. Four
@@ -152,11 +165,11 @@ function cargo(b,m,p,gate,e){
     return [(u-.5)*1.251,.64+.374*v,tail+.001-.013*rx*ry]
   }
   const gateX=[0,.022,.028,.041,.045,.112,.278,.5,.722,.888,.955,.959,.972,.978,1]
-  gate.grid(e.raid?gateFinish(e):m.ivory,gateX,seq(42),gateFace)
+  gate.grid(m.battleGate||(e.raid?gateFinish(e):m.ivory),gateX,seq(42),gateFace)
   gate.box(inner,[0,.831,tail-.029],[1.252,.362,.037],.008)
   gate.box(inner,[0,1.008,tail-.013],[1.258,.025,.052],.008)
   for(let j=-7;j<=7;j++)gate.box(inner,[j*.081,.825,tail-.05],[.049,.257,.012],.006)
-  if(e.raid)return
+  if(m.battleGate||e.raid)return
   const title=e.id==='asistenta'?'ASISTENȚĂ':e.id==='bucegi'?'BUCEGI':'D  A  C  I  A'
   const road=e.roadTrim
   gate.grid(transfer(title,road?6.9:5.35,road?'#d6d8d4':e.accent,'900'),6,4,

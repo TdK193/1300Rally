@@ -65,7 +65,10 @@ export function wingDatum(g,p){
 export function rearCompartment(b,p,paint){
   const patina=alloy(0xa6a085,.61,.43)
   const bottle=alloy(0xcebf8f,.39,.069)
-  b.box(paint,[0,.667,1.151],[1.174,.467,.039],.017)
+  // Carry the full width of the bulkhead only above the wheel tubs.
+  // Lower down the two rails fit between the trailing arm pivots.
+  b.box(paint,[0,.578,1.151],[.742,.289,.039],.017)
+  b.box(paint,[0,.804,1.151],[1.174,.193,.039],.017)
   b.box(graphite,[0,.665,1.175],[.694,.426,.017],.011)
   b.rod(rubber,[-.573,.894,1.195],[.573,.894,1.195],.009,10)
   // The pressings either side of the radiator stop short of the rolled
@@ -95,7 +98,7 @@ export function rearCompartment(b,p,paint){
     b.cyl(rubber,[x,.816,1.254],.037,.018,'y',14)
     b.bolt([x,.833,1.254],.012,'y',bright,true)
     for(let i=0;i<3;i++)b.bolt([x+.051*Math.sin(tau*i/3),.817,1.254+.051*Math.cos(tau*i/3)],.007,'y',patina)
-    b.box(paint,[s*.342,.51,1.496],[.135,.121,.517],.022)
+    b.box(paint,[s*.32,.51,1.496],[.123,.121,.517],.022)
     b.box(graphite,[s*.237,.411,1.497],[.092,.078,.147],.012)
     b.bolt([s*.241,.452,1.495],.013,'y',bright,true)
     b.box(iron,[s*.321,.716,1.771],[.042,.125,.061],.008)

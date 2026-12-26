@@ -5,6 +5,12 @@ import {waterCall} from './hydrology.js'
 const $=id=>document.getElementById(id)
 export function setText(el,txt){if(el.textContent!==String(txt))el.textContent=txt}
 let last='',until=0
+const washShown=new WeakSet()
+export function washHint(wiper,device){
+  if(wiper.cleared<.21||wiper.washes||washShown.has(wiper)||performance.now()<until)return
+  washShown.add(wiper)
+  feedback((device==='pad'?'D-pad ↑':'J')+'   ·   Wash windscreen',3.3)
+}
 export function feedback(str,secs=1.6){
   setText($('feedback'),str);until=performance.now()+secs*1000
 }
@@ -51,7 +57,7 @@ export function drawHUD(v,reference=null){
   t.style.width=Math.min(100,rev*100)+'%';t.style.backgroundColor=rev>.89?'#ff513c':'var(--gold)'
   const notes=paceNotes(v.track,v.s,Math.max(0,v.u))
   const water=notes.map(n=>{
-    const sheet=waterCall(v.track,n,v.climate.wetness)
+    const sheet=waterCall(v.track,n,v.climate.wetness,v.climate)
     return sheet&&v.s<=sheet[0]+sheet[2]
   })
   const key=notes.map((n,i)=>n.s+(water[i]?'w':'')).join('/')

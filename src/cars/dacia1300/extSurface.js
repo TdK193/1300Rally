@@ -38,26 +38,50 @@ function pressedBox(size,bevel,pitch){
 }
 
 // A batch is immutable after finalization. Each material costs one draw.
-export function batch(name,foldPitch=0) {
+export function batch(name,foldPitch=0,indexed=false) {
   const members = new Map()
+  // Retain the door's intervals within each shared material. Intact cars
+  // still submit one draw per finish, including the side glass and seals.
+  let slot=-1
+  function onDoor(index,emit){
+    const previous=slot
+    slot=index
+    try{return emit()}finally{slot=previous}
+  }
   function add(mat,geometry,center,rotation) {
     if(rotation) geometry.applyQuaternion(Array.isArray(rotation)
       ? new THREE.Quaternion().setFromEuler(new THREE.Euler(...rotation)) : rotation)
     if(center) geometry.translate(...center)
     if (!members.has(mat)) members.set(mat,[])
-    if (geometry.index) {
-      const indexed=geometry
-      geometry=indexed.toNonIndexed()
-      indexed.dispose()
+    if(indexed){
+      // The rival mesh keeps shared chart vertices in the final buffers.
+      if(!geometry.index)geometry.setIndex(Array.from({length:geometry.attributes.position.count},(_,i)=>i))
+    }else if(geometry.index){
+      const source=geometry
+      geometry=source.toNonIndexed()
+      source.dispose()
     }
+    if(slot>=0)geometry.userData.door=slot
     members.get(mat).push(geometry)
   }
-  function finish() {
+  function finish(indexPass) {
     const group = new THREE.Group()
     group.name = name
     for(const [mat,parts] of members) {
       const geo=mergeGeometries(parts,false)
-      for (const p of parts) p.dispose()
+      if(indexed&&indexPass)indexPass(geo,parts)
+      let start=0
+      for (const p of parts){
+        const index=p.userData.door,count=p.attributes.position.count
+        if(index!=null){
+          const ranges=geo.userData.doors??=[]
+          const last=ranges.at(-1)
+          if(last?.index===index&&last.start+last.count===start)last.count+=count
+          else ranges.push({index,start,count})
+        }
+        start+=count
+        p.dispose()
+      }
       const m = new THREE.Mesh(geo,mat)
       m.name = mat.name
       m.castShadow = !mat.transparent
@@ -88,6 +112,7 @@ export function batch(name,foldPitch=0) {
       }
     }
     const g=new THREE.BufferGeometry()
+    if(indexed)g.userData.grid=[u.length,v.length]
     g.setAttribute('position',new THREE.Float32BufferAttribute(p,3))
     g.setAttribute('uv',new THREE.Float32BufferAttribute(t,2))
     g.setIndex(idx)
@@ -126,7 +151,7 @@ export function batch(name,foldPitch=0) {
   function form(fn){
     for(const parts of members.values())for(const geo of parts)fn(geo)
   }
-  return {add,grid,box,cyl,blob,rod,line,form,finish}
+  return {add,grid,box,cyl,blob,rod,line,form,finish,onDoor}
 }
 
 // Rounded panels that follow the glass, bumper or fender under them.

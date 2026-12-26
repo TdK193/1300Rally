@@ -82,7 +82,7 @@ export function shadeSteppe(mat,w){
     seaLevel:{value:w.waterLevel}
   }
   mat.onBeforeCompile=shader=>{
-    receiveLamps(shader,w)
+    receiveLamps(shader,w,1,true)
     shadeCanopy(shader,w)
     Object.assign(shader.uniforms,uniforms)
     shader.fragmentShader=header+shader.fragmentShader

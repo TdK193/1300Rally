@@ -7,6 +7,7 @@ import {random} from './noise.js'
 import {clamp} from './stages.js'
 import {placeCar} from './photography.js'
 import {mistField} from './weather.js'
+import {contactCourse} from './looseRoad.js'
 
 const V=T.Vector3,g=9.81
 const zinc=[0x817773,0xd1c7b6,0x35312d,0x5d5d59]
@@ -63,10 +64,10 @@ export function eventFrame(event,track){
   }
   return {origin,change,v,frame}
 }
-export function splinters(event,track,terrain){
+export function splinters(event,track,terrain,coat,vehicle){
   const {origin,change,v}=eventFrame(event,track)
   const road=track.sample(event.s),dx=Math.sin(road.heading),dz=-Math.cos(road.heading)
-  const floor=(x,z)=>{
+  const floor=vehicle&&track.points&&!event.point?.outside?contactCourse(vehicle,event,terrain).ground:(x,z)=>{
     const ex=x-road.x,ez=z-road.z
     const cross=ez*dx-ex*dz
     if(terrain&&(event.point?.outside||Math.abs(cross)>track.width*.5+.63))return terrain(x,z)
@@ -84,6 +85,7 @@ export function splinters(event,track,terrain){
     const spark=!optic&&metal&&rand()<.52
     const pick=optic?(event.z<0?clear:garnet):metal?zinc:bale?straw:post?reflectors:wood?pine:chips
     const chip=new T.Color(pick[Math.floor(rand()*pick.length)])
+    if(coat&&metal&&!optic&&!spark&&i%3===0)chip.set(coat)
     const size=.007+(spark?.006:optic?.027:wood?.097:.043)*rand()**2
     const radius=new V(size*(wood?1.95:1),size*(.15+rand()*.32),size*(.34+rand()*.47))
     if(optic)radius.set(size,.0008+size*.034,size*.64)
@@ -99,7 +101,7 @@ export function splinters(event,track,terrain){
     vel.y+=.31+rand()*(2.45+throwSpeed*.43)
     if(spark)vel.multiplyScalar(1.7)
     const life=spark?.094+rand()*.32:2.55+rand()*2.46
-    const flights=arc(p,vel,life,floor,spark?.57:optic?.53:.29)
+    const flights=arc(p,vel,spark?life:12,floor,spark?.57:optic?.53:.29)
     pieces.push({radius,chip,spark,optic,life,flights,spin:31*rand()+8})
   }
   return pieces
@@ -107,25 +109,26 @@ export function splinters(event,track,terrain){
 
 // A warm radiator leak condenses into a moving plume. The stream is
 // pushed back along the direction of travel and thins as the water runs out.
+const plumeCount=42,rivalPlume=16
 function vapour(scene,map){
-  const uniforms={cloud:{value:map},soot:{value:0}}
+  const uniforms={cloud:{value:map}}
   const shader=new T.ShaderMaterial({transparent:true,depthWrite:false,uniforms,
     vertexShader:`
       varying vec3 cloudUV;
-      varying float strength;
+      varying float strength,soot;
       void main(){
         vec4 centre=modelViewMatrix*vec4(instanceMatrix[3].xyz,1.);
         centre.xy+=position.xy*instanceMatrix[0].x;
         cloudUV=vec3(uv,instanceMatrix[0].y);
         strength=instanceMatrix[0].z;
+        soot=instanceMatrix[1].x;
         gl_Position=projectionMatrix*centre;
       }
     `,
     fragmentShader:`
       varying vec3 cloudUV;
-      varying float strength;
+      varying float strength,soot;
       uniform sampler2D cloud;
-      uniform float soot;
       void main(){
         vec2 uv=cloudUV.xy-.5;
         float a=texture2D(cloud,uv*.47+cloudUV.z).r;
@@ -137,7 +140,7 @@ function vapour(scene,map){
         #include <colorspace_fragment>
       }
     `})
-  const mesh=new T.InstancedMesh(new T.PlaneGeometry(),shader,42)
+  const mesh=new T.InstancedMesh(new T.PlaneGeometry(),shader,plumeCount+5*rivalPlume)
   mesh.frustumCulled=false;mesh.visible=false
   mesh.name='Steam from radiator'
   mesh.renderOrder=2
@@ -161,20 +164,91 @@ export class CrashEffects{
     this.slipstream=new V()
     this.pose=new T.Object3D()
   }
-  update(vehicle,car,shutter=0){
+  update(vehicle,car,shutter=0,pack=null,loose=pack?.view.ext.loose){
+    this.eye=car.position
     this.river?.update(vehicle.excursion?.splashes,vehicle.elapsed+shutter)
-    const c=vehicle.condition,parts=this.parts,sparks=this.sparks,pose=this.pose
     this.steam.visible=false
+    this.steam.count=0
     for(const batch of this.batches){batch.visible=false;batch.count=0}
-    if(!c||!c.serial&&!c.radiator)return
+    // One shared set of instanced draws for all six cars. Fill the
+    // player's quota first if a pile-up saturates the particle budget.
+    this.emit(vehicle,car,shutter,pack?.race.entries[0].car.livery.colour,plumeCount)
+    this.scrape(loose)
+    if(pack)for(let i=0;i<pack.rivals.length;i++){
+      const {vehicle:v,car:other}=pack.race.entries[i+1]
+      const root=pack.rivals[i].root
+      const nearby=root.position.distanceToSquared(car.position)<108*108
+      // Fragments on the road outlive the fading car. Coolant only
+      // vents while the emitting radiator is still in the scene.
+      this.emit(v,root,shutter,other.livery.colour,nearby&&root.visible?rivalPlume:0)
+      if(nearby)this.scrape(pack.rivals[i].loose)
+    }
+    for(const batch of this.batches)if(batch.count){
+      batch.visible=true;batch.instanceMatrix.needsUpdate=true
+      if(batch.instanceColor)batch.instanceColor.needsUpdate=true
+    }
+    if(this.steam.count){
+      this.steam.visible=true
+      this.steam.instanceMatrix.needsUpdate=true
+    }
+  }
+  // The spinning corner of a detached panel kicks a brief fan of hot
+  // filings in its direction of travel. Use the actual slip vector at
+  // that contact, even when the centre of mass is already stationary.
+  scrape(loose){
+    if(!loose?.scrapes?.length)return
+    for(const hit of loose.scrapes)this.filings(hit,hit.time)
+  }
+  filings({x,y,z,slip,normal,force},t,dragging=false){
+    const batch=this.sparks,pose=this.pose,speed=this.speed
+    const count=dragging?Math.ceil(force*8):Math.min(17,4+Math.floor(force*5))
+    for(let i=0;i<count;i++){
+      if(batch.count===batch.instanceMatrix.count)return
+      const height=.5+.5*Math.sin(i*12.23+x)
+      const life=.108+.201*height
+      if(t>=life)continue
+      const a=i*2.39+z,b=.4+.39*Math.cos(a*.713)
+      speed.copy(slip).multiplyScalar(b).addScaledVector(normal,.54+height*(dragging?1:2.1))
+      speed.x+=Math.cos(a)*1.62
+      speed.z+=Math.sin(a)*1.62
+      pose.position.set(x,y+.008,z).addScaledVector(speed,t)
+      pose.position.y-=g*.5*t*t
+      speed.y-=g*t
+      const fade=Math.min(1,(life-t)*13),width=(.0023+.0029*b)*fade
+      pose.scale.set(clamp(speed.length()*.011,.024,.195)*fade,width,width)
+      pose.quaternion.setFromUnitVectors(this.axis,speed.normalize())
+      pose.updateMatrix()
+      batch.setMatrixAt(batch.count++,pose.matrix)
+    }
+  }
+  emit(vehicle,car,shutter,coat,count){
+    const c=vehicle.condition,parts=this.parts,sparks=this.sparks,pose=this.pose
+    if(!c)return
     const now=vehicle.elapsed+shutter
-    for(const k of c.events){
+    if(c.scuffs?.length)for(const k of c.scuffs){
+      const t=now-k.at
+      if(t<0||t>.315)continue
+      if(!this.cache.has(k)){
+        const {origin,change,v}=eventFrame(k,vehicle.track)
+        this.cache.set(k,{x:origin.x,y:origin.y,z:origin.z,slip:v,normal:change,force:k.force})
+      }
+      this.filings(this.cache.get(k),t,true)
+    }
+    if(!c.serial&&!c.radiator)return
+    const broken=vehicle.shards??c.events
+    for(let i=broken.length-1;i>=0;i--){
+      const k=broken[i]
       const age=now-k.at
-      if(age<0||age>5.02)continue
-      if(!this.cache.has(k))this.cache.set(k,splinters(k,vehicle.track,this.world.ground))
-      const pieces=this.cache.get(k)
+      if(age<0)continue
+      let debris=this.cache.get(k)
+      if(!debris){
+        debris={origin:eventFrame(k,vehicle.track).origin}
+        this.cache.set(k,debris)
+      }
+      if(this.eye.distanceToSquared(debris.origin)>124*124)continue
+      const pieces=debris.pieces??=splinters(k,vehicle.track,this.world.ground,coat,vehicle)
       for(const d of pieces){
-        if(age>=d.life)continue
+        if(age>=d.life&&(d.spark||!d.flights.at(-1).rest))continue
         const batch=d.spark?sparks:d.optic?this.lenses:parts
         if(batch.count===batch.instanceMatrix.count)continue
         const legs=d.flights
@@ -186,7 +260,8 @@ export class CrashEffects{
           pose.position.addScaledVector(at.u,t)
           pose.position.y-=g*.5*t*t
         }
-        const fade=clamp((d.life-age)*(d.spark?9:2),0,1)
+        const fade=d.spark?clamp((d.life-age)*9,0,1):clamp((88-pose.position.distanceTo(this.eye))/35,0,1)
+        if(!fade)continue
         if(d.spark){
           this.speed.copy(at.u);this.speed.y-=g*t
           const width=(.0015+d.radius.x*.185)*fade
@@ -203,16 +278,11 @@ export class CrashEffects{
         batch.setMatrixAt(batch.count++,pose.matrix)
       }
     }
-    for(const batch of this.batches)if(batch.count){
-      batch.visible=true;batch.instanceMatrix.needsUpdate=true
-      if(batch.instanceColor)batch.instanceColor.needsUpdate=true
-    }
+    if(!count)return
     const smoke=clamp((c.temperature-114)/25,0,1)*clamp(c.motor*1.7,0,1)
     const amount=radiatorPlume(vehicle,shutter)+smoke
     if(amount<.03)return
     const steam=this.steam
-    steam.visible=true
-    steam.material.uniforms.soot.value=smoke
     const core=coolingPack(vehicle.spec)
     const source=c.rupture
     const side=source?clamp(source.x,core.x-.28,core.x+.28):core.cap
@@ -224,8 +294,8 @@ export class CrashEffects{
     const matrix=pose.matrix
     // Birth times are evenly spaced in simulation time. Multiplying the
     // clock by road speed made every puff jump when the driver shifted.
-    for(let i=0;i<steam.count;i++){
-      const dt=(i/steam.count+age*.862)%1
+    for(let i=0;i<count;i++){
+      const dt=(i/count+age*.862)%1
       const spread=.039+dt*.264
       const wind=dt*dt/(dt+.088)*.76
       pose.position.copy(exit).addScaledVector(air,wind)
@@ -237,9 +307,9 @@ export class CrashEffects{
       matrix.elements[1]=.055*now+i*.048
       const dispersal=Math.max(0,1-dt*(1+.075*speed))
       matrix.elements[2]=dt>age*.862?0:Math.min(.29,.384*amount)*dispersal*Math.min(1,11*dt)
-      steam.setMatrixAt(i,matrix)
+      matrix.elements[4]=smoke
+      steam.setMatrixAt(steam.count++,matrix)
     }
-    steam.instanceMatrix.needsUpdate=true
   }
   dispose(){
     for(const mesh of [...this.batches,this.steam]){

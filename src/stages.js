@@ -87,12 +87,35 @@ const data = [
       [75,103,7],[105,76,28],[119,87,-13],[45,63,19],[27,85,-24],
       [178,98,28],[31,58,8]
     ]
+  },
+  {
+    id:'transalpina', recordsId:'transalpina-r1', name:'Transalpina', sign:'Rânca',
+    region:'Rânca • Parâng Mountains', width:6.74, surface:'asphalt',
+    bearing:21, grade:.068, startAltitude:1538,
+    waves:[[5.8,153,1.05],[1.44,53,-.42],[.29,17,1.9],[.071,7.47,-.62]],
+    // Drop into the cold air at the bottom of the hollow before turning
+    // uphill. Two pairs of hairpins take different lines on the spur.
+    descent:[371,820,.088],splits:[1102,2366],
+    bends:[
+      [98,83,-19],[28,73,30,-.32],[50,88,-35,.34],[14,60,-10],
+      [116,74,47,.37],[11,77,-21,-.37],[22,54,10],[100,91,-63,.38],
+      [76,88,84,-.16],[92,73,53],[51,98,-89,.18],[41,67,-32],
+      [9,64,3,-.48],[112,96,59],[35,96,-16,.34],[19,65,21],
+      [123,83,-51,-.37],[14,60,-77],[76,85,76,.12],[105,56,94],
+      [46,101,-57,-.29],[14,78,11],[68,72,-31,.37],[141,96,42],
+      [28,59,12],[18,87,-52,.32],[32,86,17,-.37],[69,69,-4]
+    ]
   }
 ]
 // Fixed locations make a clean line repeatable in both time trial and rally.
 // Each patch describes the same ellipse to the tyre and the road renderer.
 function damage(def,length) {
   const sections={
+    transalpina:[[33,-.72],[123,.75],[226,-.95],[367,-2.36],[481,1.24],[620,-.67],[713,2.38],
+      [902,-1.89],[1050,.61],[1147,1.86],[1283,-1.67],[1396,-.91],[1503,2.1],[1672,-.63],
+      [1821,-1.25],[1914,.94],[2072,-2.23],[2212,.76],[2281,-.82],[2407,1.87],[2576,-1.5],
+      [2682,.82],[2848,-2.24],[2967,1.31],[3114,-.78],[3289,2.31],[3419,-1.87],
+      [3522,-.91],[3692,1.84],[3782,.79]],
     bicaz:[[31,.725],[77,-.82],[140,2.1],[279,.87],[321,-1.7],[432,-1.3],[510,.83],[617,-2.36],
       [726,1.73],[878,.81],[993,1.3],[1156,-1.81],[1305,.64],[1392,-1.21],[1574,1.98],
       [1718,-.52],[1837,.61],[2015,-1.13],[2117,1.85],[2262,1.74],[2414,-2.63],
@@ -185,6 +208,11 @@ export function nextNote(track,s){
 }
 export function paceNotes(track,s,v){
   const i=nextNote(track,s)
+  if(track.circuit&&i===track.notes.length&&track.notes.length){
+    // At the rear of the grid the first corner is just beyond the seam.
+    const first=track.notes[0]
+    return first.s+track.length-s>Math.max(108,v*6.2)?[]:[{...first,s:first.s+track.length}]
+  }
   if(i===track.notes.length) return []
   const a=track.notes[i], b=track.notes[i+1]
   if(a.s-s>Math.max(108,v*6.2))return []

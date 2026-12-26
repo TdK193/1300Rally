@@ -1,0 +1,54 @@
+#hud.inBattle :is(.timing,#routelabel,#progress){display:none}
+#battleHud{--panel:#07121bdd;--frost:#e9ecdf;--danger:#ff532b}
+.tower,.circuitMap{position:absolute;left:var(--hEdge);pointer-events:none}
+.tower{
+  top:4.7vh;width:11.35em;font-size:min(1em,2.38vh);font-variant-numeric:tabular-nums;
+  text-shadow:none;text-transform:uppercase;line-height:1
+}
+.runningOrder{background:var(--panel);display:flex;justify-content:space-between;margin-bottom:3px;padding:.44em .56em;border-top:.2em solid var(--gold)}
+.runningOrder span{display:flex;align-items:baseline;gap:.32em;font-size:.81em}
+.runningOrder b{font:italic 800 2.45em/.97 var(--display);color:var(--gold)}
+.runningOrder i{font-weight:600;color:#d3d9d5}
+.tower ol{display:flex;flex-direction:column;gap:2px;list-style:none;padding:0;margin:0}
+.tower li{height:1.75em;display:flex;align-items:center;padding:0 .66em 0 .45em;background:linear-gradient(90deg,#061019e3,#07121ba3)}
+.tower li span{width:1.04em;text-align:center;font-style:italic}
+.tower li i{background:var(--coat);width:.29em;height:1.18em;transform:skewX(-11deg);margin:0 .47em;box-shadow:0 0 0 1px #fff3}
+.tower li em{font-size:.84em;font-weight:600;opacity:.82;margin-right:.37em;min-width:1.02em}
+.tower li b{font-size:.93em}
+.tower li small{margin-left:auto;font-size:.84em;font-weight:600;text-transform:none}
+.tower li.me{background:var(--gold);color:#101919}
+.tower li.out{color:#c8d3dd9c;background:#060b1273}
+.tower li.out i{opacity:.42}
+.tower li.tail{box-shadow:inset -.27em 0 var(--danger)}
+.tower li.tail:not(.me) small{color:#ffc19d}
+.cut{padding:.49em .74em;background:var(--panel);margin-top:3px;letter-spacing:.025em;font-size:.93em}
+.cut.urgent{background:#d32e10f2;color:#fff}
+.circuitMap{bottom:4.55vh;width:min(11.25em,24vh);text-transform:uppercase;font-size:.93em;text-align:left}
+.circuitMap svg{display:block;width:100%;height:auto;filter:drop-shadow(0 1px 5px #000b)}
+.circuitMap div{background:linear-gradient(90deg,#09131bd6,#0a131c8f);padding:.37em .58em;display:flex;justify-content:space-between;font-size:.95em}
+.circuitMap time{font-weight:600;color:#ffe9af}
+.alongside{
+  position:absolute;top:56%;width:1.24em;height:2.86em;transform:translateY(-50%);
+  background:var(--gold);clip-path:polygon(0 50%,100% 0,100% 27%,55% 50%,100% 73%,100% 100%)
+}
+.alongside.left{left:2.2vw}
+.alongside.right{right:2.2vw;transform:translateY(-50%) rotateY(180deg)}
+@media(max-width:949px){
+  #hud:has(#startGuide[aria-hidden=false]) .circuitMap{visibility:hidden}
+  .circuitMap{width:min(22vw,23vh)}
+}
+@media(max-width:629px){
+  .tower{font-size:max(10px,2.25vw)}
+  .tower ol{display:none}
+  .circuitMap{width:21vw}
+  .circuitMap div,.tower li.out{display:none}
+  #hud.inBattle #pace{left:58%}
+}
+@media(max-height:510px),(min-aspect-ratio:5/2){
+  #hud.inBattle:not(.quiet) #feedback{left:50%;top:29%;transform:translateX(-50%);max-width:48vw;text-align:center}
+  .circuitMap div{display:none}
+  .tower{font-size:clamp(9px,2.5vh,16px)}
+}
+@media(max-width:420px){
+  #hud.inBattle #pace{font-size:9px;left:auto;right:17%;transform:none}
+}

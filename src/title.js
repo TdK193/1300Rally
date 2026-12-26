@@ -3,6 +3,7 @@ import {createWorld} from './world/index.js'
 import {crownLibrary} from './world/conifers.js'
 import {RoadsideProbe,reflectionLayer} from './world/probe.js'
 import {weatherProfiles,sunVector} from './climate.js'
+import {setSunDisc} from './world/shadow.js'
 import {Drizzle} from './rain.js'
 import {LensBloom} from './lenses.js'
 
@@ -52,7 +53,8 @@ export class TitleScene {
     Object.assign(sun.shadow.camera,{near:1,far:100,left:-15,right:15,top:15,bottom:-15})
     sun.shadow.mapSize.set(1536,1536)
     sun.shadow.normalBias=.014
-    sun.shadow.bias=-.00015
+    sun.shadow.bias=-.000063
+    setSunDisc(sun,.024)
     sun.shadow.camera.updateProjectionMatrix()
     const fill=new T.HemisphereLight(conditions.sky,conditions.ground,conditions.bounce)
     for(const light of [sun,fill])light.layers.enable(reflectionLayer)

@@ -84,7 +84,7 @@ export function rearTrim(shell,m){
   for(const t of m.estate?[.175,.478,.781]:[.35,.86])
     b.line(m.seals,seq(42,-1,1).map(u=>head(u,t)),.0018,6,52)
   const panels=b.finish()
-  const shape=pressParts(panels.children,.92)
+  const shape=pressParts(panels.children,1,m)
   shell.add(panels)
   return (visible,c)=>{
     panels.visible=visible

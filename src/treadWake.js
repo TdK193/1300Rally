@@ -150,7 +150,7 @@ export class TreadWake{
     const outside=r()<.68?side:-side
     const width=outside*(.031+.064*r())
     const trail=sign*(.081+.136*r())
-    const z=(t.front?-.5:.5)*this.spec.wheelbase
+    const z=(t.front?-.5:.5)*(v.spec??this.spec).wheelbase+(t.setback||0)
     const jump=flow.pool>.19&&r()<flow.pool*.52
     const climb=(.038+.024*r())+(jump?.02:.38*Math.abs(trail))
     const pt=this.point.set(t.arm+width*c-trail*s,v.wheelDrop[index]+climb,z+width*s+trail*c)

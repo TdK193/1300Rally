@@ -1,5 +1,6 @@
 import * as T from 'three'
-import {smooth} from './surface.js'
+import {smooth,coverAt} from './surface.js'
+import {forecastAt} from './forecast.js'
 
 // Follow the stage in whole shadow texels. Quantising world X/Z instead
 // would still slide the sampling grid across fences and tree crowns when
@@ -63,15 +64,45 @@ export class Daylight{
     this.afterFog=new T.Color(0x978c77)
     this.blue=new T.Color(profile.sky)
     this.fill=new T.Color(0xe4e4ee)
+    this.overcast=new T.Color(0xacbdc9)
+    this.dim=new T.Color(0xb9c6d9)
+    this.sunny=new T.Color(0xffdfad)
     this.sample(0)
   }
-  sample(s,seconds=0){
+  sample(s,seconds=0,conditions=null){
     const fog=this.scene.fog
     const a=this.live,b=this.base
+    // Reset the local light before combining terrain and weather. Seeking
+    // backwards must not repeatedly tint or multiply the last frame.
+    if(b.dynamic){
+      Object.assign(a,b,{opening:0,mist:0,mistSun:0})
+      fog.color.copy(this.rainFog)
+      fog.density=b.density
+      this.sun.color.copy(this.cold)
+      this.bounce.color.copy(this.blue)
+    }
     a.seconds=seconds
     const p=this.track.sample(s)
     a.mistLift=p.y
-    if(this.track.id==='santa'&&!this.track.layby){
+    if(this.track.id==='transalpina'){
+      // The road dips into cold air, leaves the trees and passes through
+      // a higher shelf of cloud. The volume itself stays in world space.
+      const bank=1-smooth(15,48,p.y)
+      const shelf=smooth(62,95,p.y)*(1-smooth(111,153,p.y))
+      const air=bank+.74*shelf
+      a.mistLift=0
+      a.inversion=true
+      a.opening=1-air
+      a.sun=b.sun*(1-.32*air)
+      a.bounce=b.bounce+.19*air
+      a.environment=b.environment+.043*air
+      a.mist=.0174
+      a.mistSun=.98+.2*a.opening
+      this.scene.environmentIntensity=a.environment
+      this.sun.intensity=a.sun
+      this.bounce.intensity=a.bounce
+      fog.color.lerpColors(this.rainFog,this.afterFog,.24*a.opening)
+    }else if(this.track.id==='santa'&&!this.track.layby){
       const o=a.opening=cloudBreak(s)
       const ray=Math.sqrt(o)
       const creek=smooth(696,954,s)*(1-smooth(1082,1357,s))
@@ -104,6 +135,36 @@ export class Daylight{
       a.mist=.00032
       a.mistSun=.28
     }
+    if(b.dynamic)this.front(s,conditions?.plan?conditions:forecastAt(b,seconds))
     return a
+  }
+  front(s,now){
+    const a=this.live,b=this.base,fog=this.scene.fog
+    const {rain,wetness,wind,air,drying,ridgeSoak,cloud,fogBank,drift}=now
+    const over=cloud*.86+rain*.14
+    const sunbreak=(1-over)**2
+    const valley=this.track.id==='santa',low=b.density>.003
+    const clearSun=Math.max(a.sun,valley?4.65:3.98)
+    Object.assign(a,{rain,wetness,wind,air,drying,ridgeSoak,cloud,fogBank,drift})
+    a.sun=clearSun*(1-.896*over)
+    a.bounce=a.bounce*(1-.21*over)+.12*cloud
+    a.environment=a.environment*(1-.31*over)
+    a.lamps=Math.max(.14,b.lamps*.64)+.86*over
+    a.shaft=Math.max(a.shaft,.15)*(1-.96*over)
+    a.leaf=a.leaf*(1-.29*over)
+    if(valley)a.opening=Math.max(a.opening,sunbreak*.84)
+    if(a.inversion)a.mist*=.93+.47*fogBank
+    else{
+      a.mist=Math.max(.00028,a.mist*(1-.39*sunbreak))+.0056*fogBank
+      a.mist*=1-.96*(coverAt(this.track,s))
+    }
+    a.mistSun=(a.mistSun||.92)*(1-.88*over)
+    fog.color.lerp(this.overcast,.61*over)
+    fog.density=b.density*(1-(low?.64:.23)*sunbreak)+.0023*fogBank+.0013*rain
+    this.sun.intensity=a.sun
+    this.sun.color.lerp(this.sunny,sunbreak*.33).lerp(this.fill,.84*over)
+    this.bounce.intensity=a.bounce
+    this.bounce.color.lerp(this.dim,.77*over)
+    this.scene.environmentIntensity=a.environment
   }
 }

@@ -1,4 +1,6 @@
 import {bonnetPins} from '../raid/equipment.js'
+import {parts as released} from '../../battle/breakage.js'
+import {fittings} from '../battle/bonnets.js'
 import {DoubleSide,Group} from 'three'
 import {shellFor} from './profiles.js'
 import {pressDeck} from './sheet.js'
@@ -15,6 +17,7 @@ import {onScreen} from '../dacia1300/linkage.js'
 export function forwardView(assembly,m,entry){
   const p=shellFor(entry)
   const colour=m.paint.clone()
+  m.bonnetColours=[colour]
   colour.name=entry.model+' windscreen view'
   colour.side=DoubleSide
   if(!entry.roadTrim){
@@ -26,6 +29,7 @@ export function forwardView(assembly,m,entry){
   const body=batch('Fixed front wings'),door=batch('Moving front panel')
   const mat={deck:colour,ivory:colour,grille:dark,seals:dark,rubber:dark}
   pressDeck(body,door,mat,p,-1,true)
+  if(entry.battle)fittings(door,{grille:dark,slats:m.graphite,trim:m.metal},entry,p)
   if(p.raid)bonnetPins(door,{rubber:dark,steel:dark,trim:m.metal},p)
   const wings=body.finish(),lid=door.finish()
   const parts=[...wings.children,...lid.children]
@@ -34,7 +38,7 @@ export function forwardView(assembly,m,entry){
     mesh.geometry.computeBoundingSphere()
     mesh.castShadow=false
   }
-  const crease=pressParts(parts)
+  const crease=pressParts(parts,1,entry)
   const pivot=new Group()
   pivot.name='Cabin bonnet hinge'
   pivot.position.set(0,p.bonnet[3],p.bonnet[2])
@@ -49,5 +53,6 @@ export function forwardView(assembly,m,entry){
   return c=>{
     crease(c)
     pivot.rotation.x=-(c?.lid||0)
+    pivot.visible=!(c?.missing&released.bonnet)
   }
 }

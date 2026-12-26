@@ -14,7 +14,7 @@
 .itinerary .brand{margin-bottom:1vh;font-size:min(2.12vh,1.42vw)}
 .itinerary h2{font-size:min(6.7vh,5.3vw)}
 .itinerary header p{font-size:min(2.03vh,1.12vw);margin-top:.79vh;color:#e3e7e8}
-.stagesList{display:grid;position:absolute;left:var(--offset);top:20.9vh;bottom:37.5vh;grid-auto-rows:1fr;gap:.58vh;width:var(--span)}
+.stagesList{display:grid;position:absolute;left:var(--offset);top:20.9vh;bottom:34.85vh;grid-auto-rows:1fr;gap:.6vh;width:var(--span)}
 .specialStage{display:flex;align-items:center;text-align:left;isolation:isolate;position:relative;
   min-height:0;padding:0 1.53vw 0 .45vw;letter-spacing:-.01em;transition:color .14s,transform .15s}
 .specialStage:before{content:'';position:absolute;inset:0;transform:skewX(-11deg);z-index:-1;
@@ -52,6 +52,23 @@
 .inspectRoute .profilePlot .routeCaption{visibility:hidden}
 .profileTooltip{position:absolute;top:-.5em;left:50%;transform:translate(-50%,-100%);white-space:nowrap;color:var(--gold);font-weight:700;font-variant-numeric:tabular-nums;font-size:clamp(11px,min(1.11vw,2.1vh),26px);pointer-events:none;text-shadow:0 1px 3px #0008}
 .signOn{right:var(--start);width:19vw}
+.forecastChoice{
+  position:relative;display:flex;align-items:center;justify-content:flex-start;gap:.56em;
+  isolation:isolate;color:#f7f5ea;height:5.45vh;min-height:26px;
+  font-size:clamp(11px,min(1.16vw,2.2vh),25px);padding:0 .82em;
+  font-weight:650;white-space:nowrap;line-height:1
+}
+.forecastChoice:before{
+  content:'';position:absolute;inset:0;transform:skewX(-9deg);z-index:-1;
+  background:#0b141be8;border:1px solid #ffffff5c;transition:background .15s,border-color .15s
+}
+.forecastChoice:hover:before,.forecastChoice:focus-visible:before{border-color:white;background:#25343b}
+.forecastChoice[aria-pressed=true]:before{border-color:#ffcb35ce;background:#10171bea}
+.forecastChoice svg{font-size:1.28em}
+.forecastChoice strong{margin-left:auto;font:italic 800 1.37em/1 var(--display);text-transform:uppercase}
+.forecastChoice[aria-pressed=true] :is(strong,svg){color:var(--gold)}
+.forecastChoice kbd{font:bold .8em/1.45 system-ui;border:1px solid #ffffff69;min-width:1.65em;border-radius:3px}
+.itinerary .forecastChoice{position:absolute;right:var(--start);width:max(19vw,15.7em);bottom:34.85vh}
 .entryLine .flag{font-size:.75em}
 .entryLine span:last-child{color:var(--gold);margin-left:auto}
 .personalBest b{font-variant-numeric:tabular-nums}
@@ -76,6 +93,7 @@
   .specialStage>b{font-size:1.68vw}
   .roadSurvey{gap:3.3vw;right:calc(var(--start) + 26vw)}
   .signOn{width:22.3vw}
+  .itinerary .forecastChoice{width:max(22.3vw,15.7em);font-size:min(1.41vw,2.14vh)}
   .routeCaption h3,.entryLine{font-size:2.25vw}
   .profilePlotInner{height:6vh}
 }
@@ -100,6 +118,7 @@
   .itinerary h2{font-size:5.7vh}
   .itinerary .brand{font-size:1.68vh;margin-bottom:.72vh}
   .itinerary header p{margin-top:.65vh;font-size:1.5vh}
+  .itinerary .forecastChoice{top:15.8vh;bottom:auto;width:45vw;font-size:min(2.74vw,1.56vh);height:4.55vh}
   .stagesList{left:var(--start);right:var(--start);width:auto;top:auto;bottom:37.5vh;gap:.65vh}
   .specialStage{height:6.25vh;padding-right:4vw}
   .stageLabel{padding-left:3.5vw;gap:.13vh}

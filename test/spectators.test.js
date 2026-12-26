@@ -7,12 +7,50 @@ import {crowdPlan} from '../src/spectators.js'
 import {audience,personalSpace,scatter} from '../src/scatter.js'
 import {animatePerson,jointPalette} from '../src/world/gestures.js'
 import {outfit,tailoredMesh,joints} from '../src/world/tailoring.js'
+import {crowdOutfit} from '../src/world/spectatorView.js'
 
 const flat={id:'flat',width:6,length:500,sample:s=>({x:0,y:0,z:-s,slope:0,bank:0,heading:0,curvature:0})}
 const course=new Course(()=>0)
 const plan=course.crowd=crowdPlan(flat,course)
 const dt=1/120
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z)
+
+test('shadows and reflections use the light crowd cut without lowering the individual camera poses',()=>{
+  const data=readFileSync(new URL('../public/people/profiles.bin',import.meta.url))
+  const eye=new T.PerspectiveCamera(),mirror=new T.PerspectiveCamera()
+  for(const role of ['wave','watch','camera','start','finish']){
+    const style=outfit(39081,role,true),kit=crowdOutfit(style,data)
+    const g=kit.geometry,base=g.drawRange
+    const [far,mid,close]=[0,1,2].map(n=>tailoredMesh(style,data,n).index.count)
+    assert.equal(base.count,far)
+    assert.ok(far<close*.44)
+    const mesh=new T.SkinnedMesh(g),other=new T.SkinnedMesh(g)
+    const near=kit.select(mesh),distant=kit.select(other)
+    const span=(actor,camera,count)=>{
+      actor.onBeforeRender(null,null,camera,g)
+      const range=g.drawRange
+      assert.equal(range.count,count)
+      assert.ok(range.start+count<=g.index.count)
+      actor.onAfterRender(null,null,camera,g)
+      assert.equal(g.drawRange,base)
+    }
+    near(eye,8*8,'medium')
+    distant(eye,92*92,'high')
+    span(mesh,eye,close)
+    span(mesh,mirror,far)
+    span(other,eye,far)
+    span(mesh,eye,close)
+    near(eye,25*25,'high')
+    span(mesh,eye,close)
+    near(eye,28*28,'high')
+    span(mesh,eye,mid)
+    near(eye,25*25,'high')
+    span(mesh,eye,mid)
+    near(eye,8*8,'low')
+    span(mesh,eye,mid)
+    g.dispose()
+  }
+})
 
 test('spectators watch a clean pass and never become collision objects',()=>{
   const v={s:-30,offset:0,u:33,v:0,rate:0,yaw:0,track:flat,course,audience:audience(plan)}

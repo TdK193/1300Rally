@@ -15,9 +15,12 @@ export function plantBatch(w,geometry,mat,range,size,{cast=false,receive=true,ta
   const compile=mat.onBeforeCompile,key=mat.customProgramCacheKey()
   const view=w.plantView??=new Vector4(0,0,0,1)
   const opacity=mat.transparent||mat.alphaTest>0
-  // Keep the root and its shear in the bank. Masked blades thin out at
-  // their original height. Solid blades can disappear into the soil.
-  const retreat=taper??(opacity?'':`
+  // Keep the root and its shear in the bank. A mask alone leaves a row of
+  // full-height stems until their last texels cross the alpha test. Lower
+  // the tips too. Ground decals only need their original alpha fade.
+  const retreat=taper??(opacity?mat.alphaTest>0?`
+    transformed.y*=mix(.32,1.,stemCover);
+  `:'':`
     transformed.y=transformed.y*stemCover-.19*(1.-stemCover);
   `)
   mat.onBeforeCompile=shader=>{
@@ -31,7 +34,7 @@ export function plantBatch(w,geometry,mat,range,size,{cast=false,receive=true,ta
     `+shader.vertexShader.replace('#include <project_vertex>',`
       vec3 foot=instanceMatrix[3].xyz;
       float stagger=fract(dot(foot.xz,vec2(.7397,.6154)));
-      float end=plantView.w*plantRange*(.905+.085*stagger);
+      float end=plantView.w*plantRange*(.808+.182*stagger);
       float distanceToPlant=distance(foot,plantView.xyz);
       if(distanceToPlant>=end){
         gl_Position=vec4(0.,0.,2.,1.);

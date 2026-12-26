@@ -12,11 +12,13 @@ import { makeCrossing, runningWater } from './stream.js';
 import { makeCascade } from './cascade.js';
 import { makeForestry } from './forestry.js';
 import {makeStalls} from './stalls.js'
+import {makeCircuit} from './circuit.js'
 
 // Register the visible structures and physical obstacles in the same order
 // when driving and in offline collision checks.
 export function makeRoadside(w){
   const {track}=w
+  if(track.circuit)return makeCircuit(w)
   if(track.layby)track.dress?.(w);
   else{
     makeFurniture(w);

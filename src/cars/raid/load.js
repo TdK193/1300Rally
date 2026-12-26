@@ -61,7 +61,7 @@ function hoop(b,m){
 // from walking sideways on rough stages.
 function stow(b,m,band,s,rim){
   const {y,z}=spares,x=s*spares.x,r=running.radius
-  const paints=[m.rim,m.tire,m.tread,m.steel,m.trim,m.grille,m.rubber]
+  const paints=[m.rim,m.tire,m.tread,m.steel,m.trim,m.grille,m.rubber,m.red,m.chrome]
   for(const child of rim.children){
     const mat=paints.find(mat=>mat.name===child.material.name)
     const tyre=child.geometry.clone().scale(running.tyre/.155,r/.29,r/.29)
@@ -79,7 +79,14 @@ function stow(b,m,band,s,rim){
     b.box(m.steel,[x,.771,z+sign*.124],[.244,.054,.071],.007,[sign*.393,0,0])
     b.box(m.rubber,[x,.788,z+sign*.117],[.231,.029,.064],.004,[sign*.393,0,0])
   }
-  const pulley=.748,wrap=r+.004
+  restraint(b,m,band,x,false)
+}
+
+// Fit both versions from the same two anchors. Split the compact strip
+// at the crown so the rival tessellation limit can't cut through the tread.
+export function restraint(b,m,band,x,compact){
+  const {y,z}=spares
+  const pulley=.748,wrap=running.radius+(compact?.006:.004)
   const anchor=(d,sign)=>{
     const h=pulley-y
     const a=sign*(Math.atan2(d,h)-Math.acos(wrap/Math.hypot(d,h)))
@@ -88,15 +95,20 @@ function stow(b,m,band,s,rim){
     return {a,end,path}
   }
   const front=anchor(.45,-1),back=anchor(.495,1)
-  const contact=seq(34,front.a,back.a).map(a=>[y+wrap*Math.cos(a),z+wrap*Math.sin(a)])
+  const contact=seq(compact?14:34,front.a,back.a).map(a=>[y+wrap*Math.cos(a),z+wrap*Math.sin(a)])
   const track=[front.end,...contact,back.end]
   let travel=0
   const tape=track.map(([h,a],i)=>{
     if(i>0)travel+=Math.hypot(h-track[i-1][0],a-track[i-1][1])
     return [h,a,travel]
   })
-  b.grid(band,[0,.09,.5,.91,1],tape,(u,[h,p])=>[x+.062*(u-.5),h,p],
-    (u,[,,d])=>[u,d/travel])
+  const strip=path=>b.grid(band,compact?1:[0,.09,.5,.91,1],path,
+    (u,[h,p])=>[x+.062*(u-.5),h,p],(u,[,,d])=>[u,d/travel])
+  if(compact){
+    const mid=Math.floor(tape.length/2)
+    strip(tape.slice(0,mid+1))
+    strip(tape.slice(mid))
+  }else strip(tape)
   for(const a of [-.671,.65]){
     const crown=[[-.112,.244],[-.103,.291],[-.076,.335],[0,.346],[.076,.335],[.103,.291],[.112,.244]]
     b.grid(band,crown,1,([dx,d],v)=>[x+dx,y+d*Math.cos(a+.121*v),z+d*Math.sin(a+.121*v)],
@@ -121,9 +133,9 @@ function stow(b,m,band,s,rim){
 
 // A low service chest doubles as the support for the jack. Its entire
 // footprint stays in front of the tailgate's hinge plane, even when open.
-function recovery(b,m){
+export function recovery(b,m,compact=false){
   const z=1.974
-  b.box(m.steel,[0,.777,z],[1.097,.157,.337],.019)
+  b.box(m.steel,[0,.777,z],[1.097,.157,.337],compact?0:.019)
   b.box(m.rubber,[0,.853,z],[1.109,.011,.351],.004)
   b.box(m.slats,[0,.873,z],[1.12,.036,.36],.008)
   for(const s of sides){
@@ -140,7 +152,7 @@ function recovery(b,m){
   for(const s of sides)b.rod(m.steel,[s*.103,.816,2.164],[s*.103,.815,2.14],.01,8)
 
   b.box(m.steel,[0,.938,z-.053],[1.007,.041,.045],.004)
-  for(let i=-14;i<=14;i++){
+  if(!compact)for(let i=-14;i<=14;i++){
     b.box(m.grille,[i*.033,.959,z-.053],[.019,.003,.022])
     b.box(m.grille,[i*.033,.938,z-.03],[.019,.018,.002])
   }
@@ -164,6 +176,7 @@ export function raidBed(m,e,rim){
   const band=tensioner(e)
   hoop(b,m)
   for(const s of sides)stow(b,m,band,s,rim)
-  recovery(b,m)
+  // Battle mounts the chest and jack together on the moving cargo tray.
+  if(!e.battle)recovery(b,m)
   return b.finish()
 }

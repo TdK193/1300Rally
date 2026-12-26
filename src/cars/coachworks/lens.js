@@ -1,5 +1,14 @@
 import {material} from '../dacia1300/extSurface.js'
 
+// Renderer-owned probes are live GPU resources. Material.copy serializes
+// enumerable userData, including all six cube faces if left on the glass
+// when a spotlight tears off. Keep the lamp's live uniforms out of it.
+export function lampInputs(m){
+  const inputs={lampProbe:{value:null},lampLocal:{value:0},lampWet:{value:0}}
+  Object.defineProperty(m.userData,'optics',{value:inputs})
+  return inputs
+}
+
 // A lamp seen through its own glass. Rays bend at the ribs, strike a
 // silvered paraboloid and either meet the bulb at the focus or cross the
 // bowl and leave again. Seen from ahead the colour of the bulb therefore
@@ -109,7 +118,7 @@ const vector=a=>`vec${a.length}(${a.map(float).join(',')})`
 export function mirrorLamp(name,{span,focal,depth,glass=[.93,.96,.93],bulb,tint,fill=.9,flow=.02,cap=0,capAt=.02,ribs=20,rake=.12,band=.36,
   round=true,emissive=0xffeac8,emissiveIntensity=0}){
   const m=material(name,0xffffff,.07,0,{emissive,emissiveIntensity})
-  const inputs=m.userData.optics={lampProbe:{value:null},lampLocal:{value:0},lampWet:{value:0}}
+  const inputs=lampInputs(m)
   const parabola=4*focal
   const constants=Object.entries({SPAN:vector(span),PARABOLA:float(parabola),DEPTH:float(depth??span[0]**2/parabola),
     GLASS:vector(glass),BULB:float(bulb),BULB_TINT:vector(tint),BULB_FILL:float(fill),FLOW:float(flow),CAP:float(cap),CAP_AT:float(capAt),

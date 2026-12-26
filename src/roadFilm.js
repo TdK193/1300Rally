@@ -1,4 +1,5 @@
 import {clamp,stagePoint} from './stages.js'
+import {Deposits} from './deposits.js'
 
 // Each stamp is a small section of the side wave leaving a tyre. Keep
 // the launch in road space at the solver rate, independent of frame time.
@@ -30,6 +31,7 @@ function eject(v,t,dt){
 // the driven wheels also settles at the backs of the sills.
 export class RoadFilm{
   constructor(){
+    this.deposits=new Deposits()
     this.arch=[.094,.12,.094,.12]
     this.rear=.095
     this.water=[0,0,0,0]
@@ -44,7 +46,7 @@ export class RoadFilm{
     const speed=Math.hypot(v.u,v.v)
     const sheet=clamp(speed/17,0,1)
     const rain=v.climate.rain*(1-v.cover)
-    let wake=0
+    let wake=0,soil=0
     for(let i=0;i<4;i++){
       const tyre=v.tyres[i],previous=this.arch[i]
       const surge=eject(v,tyre,dt)
@@ -53,6 +55,7 @@ export class RoadFilm{
       const water=v.waterByWheel[i]
       const spin=Math.min(31,Math.abs(tyre.speed-(tyre.vx??v.u)))
       const thrown=(speed+.76*spin)*contact*(.42+.58*sheet)
+      this.deposits.wheel(i,tyre,v.excursion?0:thrown,water,spin,rain,dt)
       const mud=tyre.loose*(.84+.53*water+.46*tyre.wet)
       const flux=thrown*(.00108*mud+.000071+.000071*water+.00124*tyre.shoulder)
       const wash=previous*rain*(.00131+.00106*sheet)
@@ -60,7 +63,15 @@ export class RoadFilm{
       const damp=clamp((water+.27*tyre.wet)*sheet*contact,0,1)
       this.water[i]+=dt*(damp-this.water[i])*(damp>this.water[i]?9.6:1.04)
       wake+=flux*(tyre.front?.072:.34)
+      if(tyre.front){
+        // Most of the wheel spray goes behind the car. Cutting a soft
+        // shoulder throws a heavier wave up the sides and over the nose.
+        const cut=tyre.shoulder*(.0038+.009*water)
+        const mist=tyre.loose*(.00036+.0017*tyre.wet+.0021*water)
+        soil+=thrown*sheet*(cut+mist+.010*(tyre.wash||0)*water)
+      }
     }
+    v.wiper?.deposit(soil*dt)
     this.rear=clamp(this.rear+dt*(wake*(1-this.rear)-rain*this.rear*.0021),0,1)
     // The displaced water crests a little after the contact pressure peaks.
     let crest=0

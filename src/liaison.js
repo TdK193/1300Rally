@@ -2,6 +2,7 @@
 // the special stage, with a different turn into and out of each valley.
 // Turn relative to stage bearing, lead, arc length, grade after the crest.
 const turnoffs={
+  transalpina:[[64,31,76,.124],[-63,28,81,-.113]],
   balea:[[-62,21,76,.046],[74,28,69,-.024]],
   santa:[[58,23,61,-.027],[-66,29,71,-.063]],
   bicaz:[[42,36,68,.069],[38,27,82,-.118]],

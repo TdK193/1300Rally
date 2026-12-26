@@ -44,6 +44,20 @@ export function rallyPrint(track){
     const bold='400 134px "Archivo Black", Arial'
     const name=(track.sign||track.name).toLocaleUpperCase('ro-RO')
     for(const finish of [false,true])tile(finish?'finish':'start',cream,(w,h)=>{
+      if(track.circuit){
+        rect(15,15,486,h-30,navy)
+        c.save();c.transform(1,0,-.18,1,29,0)
+        text('1300',49,160,227,87,cream,bold)
+        text('Rally',276,160,190,87,'#ff5531',bold)
+        stripes.forEach((v,i)=>rect(52+133*i,181,134,9,v))
+        c.restore()
+        for(const x of [541,1417])check(x,28,90,180,2,4)
+        text(name,685,183,678,129,black,bold)
+        rect(w-502,15,487,h-30,red)
+        text('RALLY',w-420,95,330,59,cream,bold)
+        text('BATTLE',w-446,186,382,70,cream,bold)
+        return
+      }
       rect(18,18,462,h-36,navy)
       text('DACIA',46,155,405,85,cream,bold)
       stripes.forEach((v,i)=>rect(29+i*146,h-38,147,10,v))
@@ -65,8 +79,8 @@ export function rallyPrint(track){
     })
     tile('route',cream,()=>{
       rect(21,22,989,12,red)
-      text('RALIUL',68,128,255,68,red,bold)
-      text('CARPAȚILOR',363,128,591,67,navy,bold)
+      text(track.circuit?'CUPA':'RALIUL',68,128,255,68,red,bold)
+      text(track.circuit?name:'CARPAȚILOR',363,128,591,67,navy,bold)
       rect(68,164,894,6,red)
       rect(68,184,898,10,navy)
     })

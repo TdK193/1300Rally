@@ -53,3 +53,37 @@ body[data-screen="film"] #ui{padding:0;display:block}
   .raceFilm .caption h2{font-size:8.7vw}
   .raceFilm .caption{left:6.25vw;bottom:calc(var(--bar) + 4vh)}
 }
+/* Letterbox furniture leaves the camera's entire active frame unobstructed. */
+.highlights .feature,.highlights .reelTitle,.highlights .nextShot{
+  position:absolute;z-index:2;display:flex;align-items:center;gap:.85em;
+  left:var(--edge);height:var(--bar);white-space:nowrap;letter-spacing:.085em
+}
+.highlights .feature{top:0;font:italic 800 clamp(16px,min(1.7vw,3.8vh),38px)/1 var(--display)}
+.highlights .feature i{
+  width:1.75em;height:.57em;transform:skewX(-19deg);
+  background:linear-gradient(to right,#3775de 33%,#ffd037 33% 66%,#ea3e2d 66%)
+}
+.highlights .feature span{
+  font-size:.62em;font-style:normal;letter-spacing:.13em;color:#e8e8dfb8;
+  border-left:1px solid #fff4;padding-left:1.25em
+}
+.highlights .reelTitle{
+  bottom:0;color:#ffcb35;font-size:clamp(13px,min(1.32vw,2.95vh),27px);
+  white-space:pre;font-variant-numeric:tabular-nums
+}
+.highlights .nextShot{
+  top:0;left:auto;right:var(--edge);text-transform:uppercase;
+  color:#e8e8dfde;font-size:clamp(13px,min(1.07vw,2.2vh),22px);padding:0
+}
+.highlights .nextShot[hidden]{display:none}
+.highlights .nextShot:hover{color:#ffcb35}
+.highlights .segments{
+  position:absolute;display:flex;z-index:2;inset:auto var(--edge) calc(var(--bar) - 1px);height:3px;
+  background:linear-gradient(90deg,#ffcb35 calc(100% * var(--sweep)),#43443f 0)
+}
+.highlights .segments i+i{border-left:4px solid #080908}
+@media(max-width:680px){
+  .highlights .feature span{display:none}
+  .highlights .reelTitle{font-size:clamp(10px,2.65vw,13px);letter-spacing:.03em}
+  .highlights .skipFilm svg{display:none}
+}

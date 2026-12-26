@@ -1,8 +1,10 @@
+import {stations,surface,pin,visor} from '../helmet.js'
 import * as T from 'three'
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js'
 import {batch,clamp,smooth,seq,tau,pi,mix} from './extSurface.js'
 import {steeringRatio} from '../../physics.js'
 import {gate,steeringGrip,hydraulicAngle} from './movements.js'
+import {seatedLegs} from '../doors/occupants.js'
 
 const V=T.Vector3,up=new V(0,1,0),right=new V(1,0,0)
 const center=new V(-.35,1.016,-.195)
@@ -62,28 +64,10 @@ function helmet(co,mat){
   const b=batch(co?'Navigator helmet':'Driver helmet')
   const stripe=dye(co?blue:red,.26),edge=dye(co?red:blue,.31)
   const shell=dye(co?0xe1e2d9:0xf3ebd5,.244)
-  // Measured in the head frame. Rear crown, brow, cheek and chin all have
-  // a different profile. The front opening follows the visor seal.
-  const stations=[
-    [-.124,.074,.037,-.128],[-.118,.096,.071,-.145],[-.082,.112,.116,-.151],
-    [-.04,.119,.131,-.139],[.032,.121,.136,-.134],[.073,.108,.122,-.126],
-    [.105,.079,.095,-.096],[.12,.053,.069,-.066],[.13,.002,.003,-.002]
-  ]
-  function surface(a,k,d=0){
-    const [y,r,back,front]=stations[k]
-    const x=(r+d)*Math.sin(a),z=Math.cos(a)
-    return [x,y,z*((z>0?back:-front)+d)]
-  }
   const curve=seq(42,-pi,pi)
   b.grid(shell,curve,stations.map((_,i)=>i),surface)
   const trim=dye(0x181819,.37)
   b.line(trim,curve.map(a=>surface(a,0,.002)),.006,5,45)
-  // Narrow racing stripes turn over the crown and taper down the nape.
-  const pin=(x,k,front)=>{
-    const [y,r,back,nose]=stations[k]
-    const breathing=Math.sqrt(Math.max(0,1-(x/r)**2))
-    return [x,y,(front?nose-.002:back+.002)*breathing]
-  }
   for(const side of [-1,1]){
     for(const [color,start,width] of [[stripe,.004,.014],[edge,.022,.003]]){
       const ids=[0,1,2,3,4,5,6,7,8,9,10,11,12]
@@ -98,11 +82,6 @@ function helmet(co,mat){
     b.box(leather,[side*.126,.004,-.016],[.003,.002,.012])
     b.cyl(buckle,[.112*side,-.055,-.023],.004,.016,'x',8)
   }
-  const visor=(a,v,d=0)=>{
-    const y=mix(-.052,.051,v)+.009*Math.cos(a)-.009*Math.abs(Math.sin(a))
-    const curve=1-.054*((v-.49)*2)**2
-    return [(.125+d)*Math.sin(a)*curve,y,-(.155+d)*Math.cos(a)*curve-.012]
-  }
   const arcs=seq(30,-1.47,1.47)
   b.grid(dye(0x171b1e,.108,.51),arcs,10,(a,v)=>visor(a,v))
   for(const j of [0,1])b.line(leather,arcs.map(a=>visor(a,j,.002)),.006,6,32)
@@ -114,11 +93,12 @@ function helmet(co,mat){
   return combine(b,mat)
 }
 
-function suits(mat){
+function suits(mat,shape){
   const b=batch('Harnesses and road book'),strap=dye(0xaa2116,.65)
   for(const s of [-1,1]){
     const x=.35*s
     const cloth=dye(s>0?0x2a3644:0x353c44)
+    seatedLegs(b,shape,s,{cloth,boot:leather,welt:tape,stripe:dye(ecru)})
     const heights=[[.682,.166,.126,.048],[.745,.179,.124,.044],[.91,.191,.132,.066],
       [.993,.205,.117,.075],[1.028,.187,.109,.081],[1.048,.135,.091,.088],[1.061,.071,.066,.094]]
     b.grid(cloth,seq(20,0,tau),heights.map((_,i)=>i),(a,i)=>{
@@ -281,7 +261,7 @@ function arm(parent,side,mat){
   }
 }
 
-export function fitCrew(shell,raid=false){
+export function fitCrew(shell,raid=false,shape=null){
   const mat=cloth()
   const crew=new T.Group(),column=new T.Group(),wheel=rim(mat,raid)
   crew.name='Rally crew'
@@ -290,7 +270,7 @@ export function fitCrew(shell,raid=false){
   column.rotation.x=tilt
   column.add(wheel)
   const heads=[helmet(false,mat),helmet(true,mat)]
-  crew.add(suits(mat),...heads)
+  crew.add(suits(mat,shape),...heads)
   const arms=[arm(crew,-1,mat),arm(crew,1,mat)]
   shell.add(column,crew)
   const motion={}

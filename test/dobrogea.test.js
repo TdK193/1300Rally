@@ -1,5 +1,6 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
+import {Box3,OrthographicCamera} from 'three'
 import {Vehicle,neutralInput} from '../src/physics.js'
 import {cars} from '../src/cars/index.js'
 import {RallyTape,TapeReader} from '../src/replay.js'
@@ -44,11 +45,26 @@ test('bales sit clear of the course and can be knocked away and rewound individu
   const id=car.wreckage.find(o=>w.course.objects[o.id].material==='bale')?.id
   assert.ok(id!=null&&car.cleared.has(id))
   const piece=w.course.objects[id].parts[0],reader=new TapeReader(tape)
+  const {mesh}=piece,g=mesh.geometry,eye=new OrthographicCamera(-1.5,1.5,1.5,-1.5,.1,6)
+  const inRoll=i=>i*3>=piece.start&&i*3<piece.end
+  const full=g.index.array.filter(inRoll).length
   const read=()=>piece.mesh.geometry.attributes.position.array.slice(piece.start,piece.end)
   const seek=tick=>{
     const v=reader.atTick(tick)
     w.moveProps(v.wreckage,v.debris)
-    return read()
+    // Keep a narrow camera on the actual roll, beyond its original cell
+    // after impact. Its detail must survive both the flight and the rewind.
+    const points=read(),saved=g.drawRange
+    new Box3().setFromArray(points).getCenter(eye.position)
+    eye.position.z+=3
+    eye.updateMatrixWorld()
+    mesh.onBeforeRender({},null,eye,g)
+    const {start,count}=g.drawRange
+    assert.ok(count<g.index.count)
+    assert.equal(g.index.array.subarray(start,start+count).filter(inRoll).length,full)
+    mesh.onAfterRender({},null,eye,g)
+    assert.equal(g.drawRange,saved)
+    return points
   }
   const start=read(),thrown=seek(128)
   assert.ok(thrown.every(Number.isFinite))

@@ -11,6 +11,7 @@ export function sweptAngle(tyreSpeed,radius,dt,strength){
 export class WheelExposure{
   constructor(){
     this.uniforms={wheelGeometry:{value:new T.Vector4()},hubMotion:{value:Array.from({length:4},()=>new T.Vector4())},
+      hubShift:{value:Array.from({length:4},()=>new T.Vector2())},
       hubProjection:{value:new T.Matrix4()},rolling:{value:false}}
   }
   update(camera,car,vehicle,dt,strength){
@@ -20,7 +21,9 @@ export class WheelExposure{
     const {track,wheelbase,wheelRadius,tyreWidth=.164}=vehicle.spec
     u.wheelGeometry.value.set(track*.5,wheelbase*.5,wheelRadius,tyreWidth*.5)
     for(let i=0;i<4;i++){
-      const delta=sweptAngle(vehicle.tyres[i].speed,wheelRadius,dt,strength)
+      const t=vehicle.tyres[i]
+      const delta=t.bare?0:sweptAngle(t.speed,wheelRadius,dt,strength)
+      u.hubShift.value[i].set(t.inset||0,(i%2?-1:1)*(t.setback||0))
       const steer=vehicle.wheelSteer[i]
       u.hubMotion.value[i].set(wheelRadius+vehicle.wheelDrop[i],Math.sin(steer),Math.cos(steer),delta)
       if(delta>.013)u.rolling.value=true
@@ -37,14 +40,15 @@ export const wheelLight=/* glsl */`
   uniform bool rolling;
   uniform vec4 wheelGeometry;
   uniform vec4 hubMotion[4];
+  uniform vec2 hubShift[4];
   uniform mat4 hubProjection;
   vec3 rimLight(vec3 centre,vec4 p){
     if(!rolling)return centre;
     vec3 loc=(eyeToBody*p).xyz;
-    vec2 gap=abs(loc.xz)-wheelGeometry.xy;
+    int index=(loc.z>0.?1:0)+(loc.x>0.?2:0);
+    vec2 gap=abs(loc.xz)-wheelGeometry.xy+hubShift[index];
     float radius=wheelGeometry.z;
     if(loc.y>radius*2.37||abs(gap.x)>radius||abs(gap.y)>radius*1.1)return centre;
-    int index=(loc.z>0.?1:0)+(loc.x>0.?2:0);
     vec4 hub=hubMotion[index];
     if(hub.w<.013)return centre;
     vec2 z=vec2(-hub.y,hub.z);

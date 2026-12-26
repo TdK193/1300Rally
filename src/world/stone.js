@@ -5,6 +5,7 @@ import {valleySide} from '../edges.js'
 import {receiveLamps} from './lamps.js'
 import {reflectionLayer} from './probe.js'
 import {shadeCanopy} from './canopy.js'
+import {industrialRanges} from './industrialRanges.js'
 
 // Reduced CC0 scans expressed relative to each measured bounding
 // box. Positions and UVs use 16 bits, normals and baked occlusion use 8.
@@ -63,6 +64,7 @@ export function rockMaterial(w,n){
   const mat=new T.MeshStandardMaterial({map,normalMap,vertexColors:true,
     normalScale:new T.Vector2(.87,.87),roughness:.98-.32*w.climate.wetness,
     envMapIntensity:.35,side:n<2||n===4?T.DoubleSide:T.FrontSide})
+  if(w.climate.dynamic)(w.wetStone??=[]).push(mat)
   mat.onBeforeCompile=shader=>{
     receiveLamps(shader,w,.71)
     shadeCanopy(shader,w,.81)
@@ -154,7 +156,7 @@ function fracturedBanks(w){
   const materials=[0,1,4].map(n=>rockMaterial(w,n))
   const batches=new Map()
   for(let s=-29;s<track.length+48;s+=2.9+rand()*5.6){
-    const shoulder=w.forest?(rand()<.52?-1:1):-valleySide(s)
+    const shoulder=w.pass?-1:w.forest?(rand()<.52?-1:1):-valleySide(s)
     const formation=noise(s*.014,3)
     if(formation<.21)continue
     for(let band=0;band<(w.forest?2:3);band++){
@@ -183,6 +185,7 @@ function fracturedBanks(w){
       const footprint=Math.abs(ax*near.dx+az*near.dz)/(near.d||1)
       const span=Math.min(width,reach*.885)*(w.forest?.73:1)
       if(w.control?.clear(q.x,q.z,span+1.15))continue
+      if(w.pass&&w.plots.clear(q.x,q.z,span+1))continue
       const up=1/Math.sqrt(1+slope*slope),out=slope*up
       const depth=span*(1.17*up+.5*out)
       if(Math.sqrt(Math.max(0,1-footprint**2))*span+depth>reach+.73)continue
@@ -230,6 +233,9 @@ function fracturedBanks(w){
     rock.castShadow=rock.receiveShadow=true
     rock.layers.enable(reflectionLayer)
     rock.name='Rock face'
+    // StoneContact stores offsets into the full index array. Finalize
+    // that order before binning the facets used for wheel contacts.
+    industrialRanges(rock)
     w.course?.stone.addMesh(rock.geometry)
     w.put(rock,324,false,98)
   }
@@ -237,22 +243,23 @@ function fracturedBanks(w){
 
 export function makeStone(w){
   const {track,alpine,forest,stones}=w
-  if(alpine||forest)fracturedBanks(w)
+  if(alpine||forest||w.pass)fracturedBanks(w)
   const rand=random(3571),half=track.width*.5
   const types=alpine?[2,3,7]:[3,4,5,6,7,8]
   const set=rockMaterial(w,3)
   const pieces=types.map(n=>new Instances(w,looseMesh(stones[n]),n===2?rockMaterial(w,2):set,
     n===2?230:103,n===2?95:59,n===2))
-  for(let s=-22;s<track.length+18;s+=.44+rand()*(alpine?1.67:2.2)){
+  for(let s=track.circuit?0:-22;s<track.length+(track.circuit?0:18);s+=.44+rand()*(alpine?1.67:2.2)){
     const p=track.sample(s)
     const side=alpine?(rand()<.8?-1:1)*valleySide(s):rand()<.5?-1:1
     const density=noise(s*.051,side*27)
-    if(rand()>(.22+density)*(alpine?1:forest?.92:.43))continue
+    if(rand()>(.22+density)*(alpine?1:w.pass?.78:forest?.92:.43))continue
     const big=alpine&&rand()<.25
     const d=half+1.26+(big?1.58+rand()*8.1:rand()**1.56*5.7)
     if(track.gallery&&s>track.gallery[0]-2&&s<track.gallery[1]+2&&d<7.3)continue
     const x=big?.63+rand()**1.7*2.7:(.058+rand()**2*.56)*(forest?1.31:1)
     const q=point(p,side*d)
+    if(track.circuit&&w.plots.apron(q.x,q.z)>.38)continue
     const clearance=big?w.nearest(q.x,q.z).d:d
     const radius=Math.min(x,(clearance-half-.91)*.54)
     if(radius<.06)continue

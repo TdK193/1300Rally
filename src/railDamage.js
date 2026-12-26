@@ -24,7 +24,7 @@ export function clearance(v,section,s){
   return d
 }
 
-// A splice can tear only on the exposed side of the alpine road. Posts
+// The temporary circuit beams and exposed alpine sections can tear. Posts
 // anchored in the avalanche shelter and at the waterfall stay structural.
 // The work to move two posts and peel a joint is a game calibration in J.
 // Loss depends on the contact speed perpendicular to the beam, so a fast
@@ -36,10 +36,10 @@ export function loadRail(v,section,station,normalEnergy,prior){
   const seam=start+step*Math.round((station-start)/step)
   const gallery=v.track.gallery
   const protectedZone=gallery&&station>gallery[0]-7&&station<gallery[1]+7
-  const exposed=v.track.id==='balea'&&!protectedZone&&end-start>50&&
+  const exposed=(v.track.id==='balea'||v.track.id==='transalpina'||v.track.circuit)&&!protectedZone&&end-start>50&&
     Math.min(seam-start,end-seam)>=2*step-.008
   const ageing=.5+.5*Math.cos(seam*.32+side)
-  const resistance=(20200+5100*ageing)*(1-.68*clamp(prior/.49,0,1))
+  const resistance=((v.track.circuit?12400:20200)+5100*ageing)*(1-.68*clamp(prior/.49,0,1))
   const open=exposed&&normalEnergy>=resistance
   const depth=Math.min(exposed?.58:.33,prior+.51*Math.sqrt(normalEnergy/resistance))
   const span=open?2*step:step*(1+clamp(depth*2,.24,1))

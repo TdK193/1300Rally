@@ -3,6 +3,7 @@ import {OrbitShot} from './photography.js'
 import {RallyTape,TapeReader,forkVehicle,ticksPerSecond} from './replay.js'
 import {clamp,mix} from './stages.js'
 import {neutralInput} from './physics.js'
+import {insideMode} from './drivingViews.js'
 
 const hz=ticksPerSecond
 const sat=x=>clamp(x,0,1)
@@ -15,12 +16,41 @@ const approachEnd=4.88
 export const startLength=8.24
 export const finishLength=6.62
 
+// Let loose bodywork finish its flight behind the retirement menu.
+// The menu remains interactive and neither a replay nor a photograph
+// shares this reader. Manual pauses never start a retirement shot.
+export class RetirementRoll{
+  constructor(tape,v){
+    this.tape=tape.reel(v)
+    this.reader=new TapeReader(this.tape)
+    this.position=this.tape.resultTick
+    this.reader.atTick(this.position)
+  }
+  get vehicle(){return this.reader.vehicle}
+  get playing(){return this.reader.tick<this.tape.tick}
+  finish(){
+    this.position=this.tape.tick
+    this.reader.atTick(this.position)
+  }
+  render(view,audio,mode,settings,dt){
+    if(!this.playing)return
+    const rate=.5,from=this.reader.tick
+    this.position=Math.min(this.tape.tick,this.position+Math.min(dt,.13)*rate*hz)
+    const v=this.reader.atTick(this.position)
+    const change=this.reader.tick-from
+    if(!change)return
+    view.draw(v,mode,change/hz,settings.shake,null,dt)
+    if(!this.playing||settings.muted||settings.volume===0)audio.stop()
+    else audio.update(v,view.car.sound,v.excursion?2:insideMode(mode),null,rate,view)
+  }
+}
+
 // Run the actual tyres, gearbox and springs on the untimed approach.
 // After the car stops, line the take up with the start mark. The player's
 // condition, tyre temperatures, fuel, clock and rally tape are untouched.
 function arrival(car){
   const v=forkVehicle(car)
-  v.track={...car.track,entryLimit:-80}
+  v.track={...car.track,entryLimit:-80,measuredRoad:car.track}
   v.recover(-28)
   v.u=7.6
   v.rpm=v.wheelRpm(v.u,1)
@@ -38,26 +68,6 @@ function arrival(car){
   return {reader:new TapeReader(tape),adjust:v.s}
 }
 
-// Start the run-out at the exact crossing tick. Today's finish line is
-// the beginning of a 182 m liaison. No input here can affect scoring.
-function runOut(car){
-  const v=forkVehicle(car),input={...neutralInput(),analog:true}
-  v.track={...car.track,length:car.track.length+173}
-  const tape=new RallyTape()
-  let previous=v.yaw
-  for(let i=0;i<=sec(3.35);i++){
-    const aim=v.track.sample(v.s+clamp(Math.abs(v.u)*.63,3.8,16))
-    const turn=aim.heading-v.track.sample(v.s).heading-v.yaw
-    const error=Math.atan2(Math.sin(turn),Math.cos(turn))
-    input.turn=clamp(1.76*error-.121*v.offset-.037*v.v-.18*(v.yaw-previous)*hz,-.68,.68)
-    previous=v.yaw
-    input.gas=0
-    input.brake=(.32+.34*sat((v.speed-64)/86))*ramp(.38,1.12,i/hz)
-    tape.advance(v,input,manual)
-  }
-  return new TapeReader(tape)
-}
-
 // Before the flag, time ramps into a low tracking shot. The kinks in
 // playback rate are on the camera cuts, never partway through a pan.
 const finishAt=2.92
@@ -68,6 +78,7 @@ export function finishClock(seconds){
 }
 const position=new V(),velocity=new V(),line=new V(),heading=new V()
 const stageAngles={
+  transalpina:{side:1,crane:1.1,far:1.06,front:1},
   balea:{side:-1,crane:1,far:1,front:1},
   santa:{side:1,crane:.38,far:.56,front:-1},
   bicaz:{side:1,crane:.66,far:.71,front:-1},
@@ -206,10 +217,9 @@ export class RaceFilm{
       this.adjust=inroad.adjust
     }else{
       this.shots[1].passSide=Math.abs(car.offset)>.3?-Math.sign(car.offset):this.shots[1].setting.side
-      this.reader=new TapeReader(tape)
+      this.reader=new TapeReader(tape.reel(car))
       this.end=tape.tick
       this.earliest=tape.cuts.at(-1)??tape.start
-      this.after=runOut(car)
     }
   }
   sample(t){
@@ -234,7 +244,7 @@ export class RaceFilm{
       const clock=finishClock(t)
       rate=clock.rate
       tick=Math.max(this.earliest,this.end+sec(clock.source))
-      v=tick<=this.end?this.reader.atTick(tick):this.after.atTick(tick-this.end)
+      v=this.reader.atTick(tick)
     }
     const card=this.start?ramp(.16,.67,t)*(1-ramp(2.42,2.77,t)):ramp(3.92,4.33,t)*(1-ramp(6.14,6.58,t))
     const fade=this.start?1-ramp(0,.35,t):ramp(6.36,6.62,t)
@@ -251,7 +261,7 @@ export class RaceFilm{
     }
     if(cut)view.frame=0
     view.draw(v,2,cut?0:dt*rate,.55,shot,dt)
-    audio.update(v,view.car.sound,2,shot.mic,rate)
+    audio.update(v,view.car.sound,2,shot.mic,rate,view)
     const css=ui.style
     css.setProperty('--card',card.toFixed(3))
     css.setProperty('--iris',fade.toFixed(3))

@@ -12,28 +12,32 @@ const albums={
     santa:{galben:'/itinerary/santa-galben.webp',brasov:'/itinerary/santa-brasov.webp',sprint:'/itinerary/santa-sprint.webp'},
     apuseni:{galben:'/itinerary/apuseni-galben.webp',brasov:'/itinerary/apuseni-brasov.webp',sprint:'/itinerary/apuseni-sprint.webp'},
     bicaz:{galben:'/itinerary/bicaz-galben.webp',brasov:'/itinerary/bicaz-brasov.webp',sprint:'/itinerary/bicaz-sprint.webp'},
-    dobrogea:{galben:'/itinerary/dobrogea-galben.webp',brasov:'/itinerary/dobrogea-brasov.webp',sprint:'/itinerary/dobrogea-sprint.webp'}
+    dobrogea:{galben:'/itinerary/dobrogea-galben.webp',brasov:'/itinerary/dobrogea-brasov.webp',sprint:'/itinerary/dobrogea-sprint.webp'},
+    transalpina:{galben:'/itinerary/transalpina-galben.webp',brasov:'/itinerary/transalpina-brasov.webp',sprint:'/itinerary/transalpina-sprint.webp'}
   },
   '1100-s':{
     balea:{canar:'/itinerary/balea-canar.webp',argedava:'/itinerary/balea-argedava.webp',vultur:'/itinerary/balea-vultur.webp'},
     santa:{canar:'/itinerary/santa-canar.webp',argedava:'/itinerary/santa-argedava.webp',vultur:'/itinerary/santa-vultur.webp'},
     apuseni:{canar:'/itinerary/apuseni-canar.webp',argedava:'/itinerary/apuseni-argedava.webp',vultur:'/itinerary/apuseni-vultur.webp'},
     bicaz:{canar:'/itinerary/bicaz-canar.webp',argedava:'/itinerary/bicaz-argedava.webp',vultur:'/itinerary/bicaz-vultur.webp'},
-    dobrogea:{canar:'/itinerary/dobrogea-canar.webp',argedava:'/itinerary/dobrogea-argedava.webp',vultur:'/itinerary/dobrogea-vultur.webp'}
+    dobrogea:{canar:'/itinerary/dobrogea-canar.webp',argedava:'/itinerary/dobrogea-argedava.webp',vultur:'/itinerary/dobrogea-vultur.webp'},
+    transalpina:{canar:'/itinerary/transalpina-canar.webp',argedava:'/itinerary/transalpina-argedava.webp',vultur:'/itinerary/transalpina-vultur.webp'}
   },
   '1304-4x4':{
     balea:{molid:'/itinerary/balea-molid.webp',asistenta:'/itinerary/balea-asistenta.webp',bucegi:'/itinerary/balea-bucegi.webp'},
     santa:{molid:'/itinerary/santa-molid.webp',asistenta:'/itinerary/santa-asistenta.webp',bucegi:'/itinerary/santa-bucegi.webp'},
     apuseni:{molid:'/itinerary/apuseni-molid.webp',asistenta:'/itinerary/apuseni-asistenta.webp',bucegi:'/itinerary/apuseni-bucegi.webp'},
     bicaz:{molid:'/itinerary/bicaz-molid.webp',asistenta:'/itinerary/bicaz-asistenta.webp',bucegi:'/itinerary/bicaz-bucegi.webp'},
-    dobrogea:{molid:'/itinerary/dobrogea-molid.webp',asistenta:'/itinerary/dobrogea-asistenta.webp',bucegi:'/itinerary/dobrogea-bucegi.webp'}
+    dobrogea:{molid:'/itinerary/dobrogea-molid.webp',asistenta:'/itinerary/dobrogea-asistenta.webp',bucegi:'/itinerary/dobrogea-bucegi.webp'},
+    transalpina:{molid:'/itinerary/transalpina-molid.webp',asistenta:'/itinerary/transalpina-asistenta.webp',bucegi:'/itinerary/transalpina-bucegi.webp'}
   },
   '1304-r':{
     balea:{jar:'/itinerary/balea-jar.webp',viscol:'/itinerary/balea-viscol.webp',corb:'/itinerary/balea-corb.webp'},
     santa:{jar:'/itinerary/santa-jar.webp',viscol:'/itinerary/santa-viscol.webp',corb:'/itinerary/santa-corb.webp'},
     apuseni:{jar:'/itinerary/apuseni-jar.webp',viscol:'/itinerary/apuseni-viscol.webp',corb:'/itinerary/apuseni-corb.webp'},
     bicaz:{jar:'/itinerary/bicaz-jar.webp',viscol:'/itinerary/bicaz-viscol.webp',corb:'/itinerary/bicaz-corb.webp'},
-    dobrogea:{jar:'/itinerary/dobrogea-jar.webp',viscol:'/itinerary/dobrogea-viscol.webp',corb:'/itinerary/dobrogea-corb.webp'}
+    dobrogea:{jar:'/itinerary/dobrogea-jar.webp',viscol:'/itinerary/dobrogea-viscol.webp',corb:'/itinerary/dobrogea-corb.webp'},
+    transalpina:{jar:'/itinerary/transalpina-jar.webp',viscol:'/itinerary/transalpina-viscol.webp',corb:'/itinerary/transalpina-corb.webp'}
   },
   '1300-break':{
     balea:{
@@ -85,6 +89,16 @@ const albums={
       posta:'/itinerary/dobrogea-posta.webp',
       mandarin:'/itinerary/dobrogea-mandarin.webp',
       visiniu:'/itinerary/dobrogea-visiniu.webp'
+    },
+    transalpina:{
+      pitesti:'/itinerary/transalpina-pitesti.webp',
+      salvamont:'/itinerary/transalpina-salvamont.webp',
+      carpati:'/itinerary/transalpina-carpati.webp',
+      fulger:'/itinerary/transalpina-fulger.webp',
+      delta:'/itinerary/transalpina-delta.webp',
+      posta:'/itinerary/transalpina-posta.webp',
+      mandarin:'/itinerary/transalpina-mandarin.webp',
+      visiniu:'/itinerary/transalpina-visiniu.webp'
     }
   },
   '1300-r100':{
@@ -92,21 +106,24 @@ const albums={
     santa:{cobalt:'/itinerary/santa-cobalt.webp'},
     apuseni:{cobalt:'/itinerary/apuseni-cobalt.webp'},
     bicaz:{cobalt:'/itinerary/bicaz-cobalt.webp'},
-    dobrogea:{cobalt:'/itinerary/dobrogea-cobalt.webp'}
+    dobrogea:{cobalt:'/itinerary/dobrogea-cobalt.webp'},
+    transalpina:{cobalt:'/itinerary/transalpina-cobalt.webp'}
   },
   '1300-807':{
     balea:{bleu:'/itinerary/balea-bleu.webp'},
     santa:{bleu:'/itinerary/santa-bleu.webp'},
     apuseni:{bleu:'/itinerary/apuseni-bleu.webp'},
     bicaz:{bleu:'/itinerary/bicaz-bleu.webp'},
-    dobrogea:{bleu:'/itinerary/dobrogea-bleu.webp'}
+    dobrogea:{bleu:'/itinerary/dobrogea-bleu.webp'},
+    transalpina:{bleu:'/itinerary/transalpina-bleu.webp'}
   },
   '1300-17':{
     balea:{ivory:'/itinerary/balea-ivory.webp',tour:'/itinerary/balea-tour.webp',ruby:'/itinerary/balea-ruby.webp'},
     santa:{ivory:'/itinerary/santa-ivory.webp',tour:'/itinerary/santa-tour.webp',ruby:'/itinerary/santa-ruby.webp'},
     apuseni:{ivory:'/itinerary/apuseni-ivory.webp',tour:'/itinerary/apuseni-tour.webp',ruby:'/itinerary/apuseni-ruby.webp'},
     bicaz:{ivory:'/itinerary/bicaz-ivory.webp',tour:'/itinerary/bicaz-tour.webp',ruby:'/itinerary/bicaz-ruby.webp'},
-    dobrogea:{ivory:'/itinerary/dobrogea-ivory.webp',tour:'/itinerary/dobrogea-tour.webp',ruby:'/itinerary/dobrogea-ruby.webp'}
+    dobrogea:{ivory:'/itinerary/dobrogea-ivory.webp',tour:'/itinerary/dobrogea-tour.webp',ruby:'/itinerary/dobrogea-ruby.webp'},
+    transalpina:{ivory:'/itinerary/transalpina-ivory.webp',tour:'/itinerary/transalpina-tour.webp',ruby:'/itinerary/transalpina-ruby.webp'}
   }
 }
 export function eventPhoto(t,car){

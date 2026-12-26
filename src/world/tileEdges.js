@@ -1,7 +1,7 @@
 // Stages use square height tiles with power-of-two subdivisions. Fitting
 // heights alone leaves T-junctions after perspective division and rounding
 // to the raster grid. Give both sides the very same sequence of vertices.
-const channels={pos:3,col:3,uv:2,norm:3,yard:4}
+const channels={pos:3,col:3,uv:2,norm:3,yard:4,pad:1}
 
 function duplicate(target,source,index){
   if(target===source)return index
@@ -35,9 +35,9 @@ function corner(idx,p,q,r,edge,k,other,j){
   }
 }
 
-export function stitchTiles(patches,key){
+export function stitchTiles(patches,key,record){
   for(const {i,j,n,base,batch} of patches.values()){
-    const width=n+1,{idx}=batch
+    const width=n+1,{idx}=batch,start=idx.length
     // Walk west and north from NW, east and south from SE.
     function side(di,dj){
       const other=patches.get(key(i+di,j+dj))
@@ -65,5 +65,6 @@ export function stitchTiles(patches,key){
         corner(idx,b+1,a+1,b,x===n-1&&east,n-z-1,z===n-1&&south,n-x-1)
       }
     }
+    record?.(batch,i,j,n,start,idx.length)
   }
 }

@@ -1,7 +1,10 @@
 import {homesteadsByLake} from './enisala.js'
+import {passStation} from './passStation.js'
+import {waterLayer} from './wetMirror.js'
 import {makePaddocks} from './paddocks.js'
 import {strawBales} from './harvest.js'
 import {tagged,bindParts} from './propMotion.js'
+import {industrialRanges} from './industrialRanges.js'
 import * as T from 'three';
 import {reflectionLayer} from './probe.js';
 import {countryHouse,gateBoard,thatch,terracotta,weatheredTile,panes} from './farmhouse.js';
@@ -34,7 +37,7 @@ class Village extends Details {
       };
       for(const [hex,tint] of palette)this.finishes.set(hex,{type,scale,mat,tint});
     };
-    if(!w.forest){
+    if(!w.forest&&!w.pass){
       finish('plaster',3.1,colors.map(c=>[c,color(c,1.96)]),w.texture('/ground/white_plaster_02_diff.webp'));
       finish('thatch',2.45,[[thatch,color(0xffedc1,1.77)]],
         w.texture('/ground/thatch_roof_angled_diff.webp'),w.texture('/ground/thatch_roof_angled_nor_gl.webp',true));
@@ -43,12 +46,14 @@ class Village extends Details {
       finish('ceramic',3.09,[[terracotta,color(0xf6e6db,1.1)]],
         w.texture('/ground/clay_roof_tiles_03_diff.webp'),w.texture('/ground/clay_roof_tiles_03_nor_gl.webp',true));
       finish('tile-old',2.47,[[weatheredTile,color(0xffdbc3,1.56)]],w.texture('/ground/roof_tiles_14_diff.webp'));
-      finish('pane',2,[[panes,color(panes,.59)]],null);
     }
+    if(!w.forest)finish('pane',2,[[panes,color(panes,.59)]],null);
     finish('stone',3.05,[0x696256,0x756f61,0xa18573].map(c=>[c,color(0xe4ddcc)]),w.texture('/ground/old_stone_wall_diff.webp'));
-    finish('tile',2.45,roofs.map((c,i)=>[c,color([0xfff1de,0xd4bfb8,0xf1d3b4,0xe7d2c8,0xf4decc][i])]),
+    if(!w.pass)finish('tile',2.45,roofs.map((c,i)=>[c,color([0xfff1de,0xd4bfb8,0xf1d3b4,0xe7d2c8,0xf4decc][i])]),
       w.texture('/ground/clay_roof_tiles_diff.webp'),w.texture('/ground/clay_roof_tiles_nor_gl.webp',true));
     finish('shingle',2.5,[[0x595049,color(0xf7debe)],[0x383330,color(0xc9bbad)],[0x5f5a53,color(0xfaeee0)]],w.texture('/ground/roof_slates_02_diff.webp'));
+    if(w.pass)finish('sheet metal',3.74,[[0x88342a,color(0xc85141,2.4)],[0x625f58,color(0xc2cbcd,1.19)]],
+      w.texture('/ground/rusty_metal_04_diff.webp'))
     const wood=[0x644231,0x513425,0x65452e,0x816046,0x5b3e2d,0x5e4433,0x432d24,0x5a3929,0x63513d,0x456655,0x643329,0x746d62,0x645e54,0x5d5648];
     finish('wood',1.85,wood.map(c=>[c,color(c,5.9).lerp(color(0xe7d8c6),.42)]),
       w.texture('/ground/weathered_brown_planks_diff.webp'),w.texture('/ground/weathered_brown_planks_nor_gl.webp',true));
@@ -93,8 +98,10 @@ class Village extends Details {
       const mesh=new T.Mesh(geometry(b.pos,b.idx,b.col,b.uv),b.mat);
       bindParts(mesh,b);
       mesh.layers.enable(reflectionLayer);
+      if(this.w.pass)mesh.layers.enable(waterLayer)
       mesh.name='Building • '+b.mat.name;
       mesh.castShadow=mesh.receiveShadow=true;
+      industrialRanges(mesh,b.parts);
       this.w.put(mesh,this.w.forest?this.w.range:955);
     }
     this.buckets.clear();
@@ -434,6 +441,12 @@ function timber(w){
 
 export function makeBuildings(w){
   w.buildings=[];
+  if(w.pass){
+    const details=new Village(w)
+    passStation(w,details,frame)
+    details.finish()
+    return
+  }
   if(w.steppe){
     wires(w,-122,712,-1);
     wires(w,861,1503,1);

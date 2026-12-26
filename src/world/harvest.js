@@ -1,6 +1,7 @@
 import * as T from 'three'
 import {color,point,random,TAU,geometry} from './core.js'
 import {bindParts,tagged} from './propMotion.js'
+import {industrialRanges} from './industrialRanges.js'
 import {receiveLamps} from './lamps.js'
 import {shadeCanopy} from './canopy.js'
 import {reflectionLayer} from './probe.js'
@@ -83,6 +84,7 @@ export function strawBales(w,map){
     mesh.castShadow=mesh.receiveShadow=mesh.userData.obstacle=true
     mesh.layers.enable(reflectionLayer)
     bindParts(mesh,group)
+    industrialRanges(mesh,group.parts)
     w.put(mesh,462,false,205)
   }
 }

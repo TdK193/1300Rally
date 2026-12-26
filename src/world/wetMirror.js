@@ -34,12 +34,16 @@ export class WetMirror{
     this.uniforms.reflectionStrength.value=0
   }
   prepare(camera,s){
-    const {plane,eye,aim,point,clip,corner,project}=this
     const p=this.track.sample(s)
     const c=Math.cos(p.heading),sn=Math.sin(p.heading)
-    const n=plane.normal.set(-c*p.bank-sn*p.slope,1,c*p.slope-sn*p.bank).normalize()
-    point.set(p.x,p.y+(this.track.layby?.004:.017),p.z)
-    plane.constant=-point.dot(n)
+    const n=this.plane.normal.set(-c*p.bank-sn*p.slope,1,c*p.slope-sn*p.bank).normalize()
+    this.point.set(p.x,p.y+(this.track.layby?.004:.017),p.z)
+    this.plane.constant=-this.point.dot(n)
+    return this.projectPlane(camera)
+  }
+  projectPlane(camera){
+    const {plane,eye,aim,clip,corner,project}=this
+    const n=plane.normal
     camera.updateWorldMatrix(true,false)
     eye.position.setFromMatrixPosition(camera.matrixWorld)
     const distance=plane.distanceToPoint(eye.position)

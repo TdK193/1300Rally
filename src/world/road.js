@@ -1,12 +1,18 @@
 import * as T from 'three';
-import {liaisonLength} from '../liaison.js';
-import { bedSample, roadHeight, hollowDepth, damageSites, jointHeight } from '../surface.js';
+import {roadGrid,cavity} from '../roadGrid.js';
+import {roadHeight,damageSites,springRunoff} from '../surface.js';
+import {vehicleShadows} from './vehicleShadows.js';
 import { projectors } from './lamps.js';
 import {shadeCanopy} from './canopy.js';
+import {shadeDistance} from './distantShadows.js'
+import {bakeRoadShade} from './horizon.js'
+import {shadeWindow} from './shadow.js'
 import {TyrePaths,traces} from './tyrePaths.js';
+import {RoadPrints,cuttings,printShader} from './roadPrints.js'
+import {CircuitMarks,circuitTraces} from '../battle/marks.js';
 import {waterSurvey,pondGLSL} from '../hydrology.js';
 import {WetMirror} from './wetMirror.js';
-import { canvas, color, geometry, mix, noise, random, smooth, point } from './core.js';
+import { canvas, color, geometry, noise, random, smooth, point } from './core.js';
 
 // Diffuse scans are sRGB, normal fields and the packed weather mask are linear.
 const sets = {
@@ -45,17 +51,28 @@ function weatherMap() {
 }
 
 const declarations = /* glsl */ `
-uniform sampler2D repairs, repairNormals, debris, debrisNormals, weather;
+uniform sampler2D repairs, debris, weather;
+uniform highp sampler2DArray looseNormals;
 uniform float halfWidth,weatherWetness;
-uniform mat4 axleFrame;
-uniform vec3 shadowDims,spotWeights;
-uniform vec4 contactDims;
+#ifdef MOVING_FRONT
+  uniform vec2 drain;
+#endif
+uniform vec3 spotWeights;
 uniform vec2 gallerySpan;
 varying vec3 vBed;
 varying vec3 vDamage;
+// A closed lap must traverse an integer number of repeats along the
+// road. Keep metres across the road and all physical UVs unchanged.
+float alongRoad(float cycles){
+  #ifdef CIRCUIT_LENGTH
+    return floor(cycles*CIRCUIT_LENGTH+.5)/CIRCUIT_LENGTH;
+  #else
+    return cycles;
+  #endif
+}
 #ifdef GRAVEL
   uniform vec2 bridgeSpan;
-  uniform sampler2D silt,siltN;
+  uniform sampler2D silt;
 #endif
 #ifdef RAIN
   uniform sampler2D roadReflection;
@@ -66,7 +83,7 @@ varying vec3 vDamage;
   // gets a fresh impact point on every cycle. Derivatives set a minimum
   // visible crest width at grazing angles without drawing hard white rings.
   vec4 raindrop(vec2 metres,vec2 footprint,float rate,float offset){
-    vec2 grid=metres*rate+offset;
+    vec2 grid=metres*vec2(rate,512.*alongRoad(rate/512.))+offset;
     vec2 sector=floor(grid);
     vec4 seed=textureLod(weather,(sector+vec2(.5,143.5))/512.,0.);
     float time=rainClock*(.82+seed.y*.63)+seed.a;
@@ -103,13 +120,31 @@ const pavement = /* glsl */ `
   vec2 ground=vMapUv;
   float fromEntrance=min(ground.y-gallerySpan.x,gallerySpan.y-ground.y);
   float covered=smoothstep(-1.6,4.6,fromEntrance);
-  #ifdef TUNNEL
+  #if defined(RAIN) && !defined(UNMARKED)
+    vec2 survey=roadSurvey(ground,halfWidth);
+  #endif
+  #ifdef RIDGE_FILM
+    float roadWetness=weatherWetness*survey.g;
+    #ifdef MOVING_FRONT
+      roadWetness=mix(roadWetness,weatherWetness,drain.y);
+    #endif
+  #elif defined(TUNNEL)
     float roadWetness=weatherWetness*(1.-covered*.943);
   #else
     float roadWetness=weatherWetness*(1.-covered*(.81-.52*smoothstep(1.8,5.2,-ground.x)));
   #endif
-  vec4 broad=texture2D(weather,ground*vec2(.048,.026)+vec2(ground.y*.0057,0.)+.43);
-  vec4 fine=texture2D(weather,ground*vec2(.28,.225)+.18);
+  #ifdef MOVING_FRONT
+    float bend=ground.y*alongRoad(.0385/6.2831853)*6.2831853;
+    float lineOffset=abs(ground.x-1.09*sin(bend)-.39*sin(3.*bend));
+    float lineDry=1.-smoothstep(.11,.54,abs(lineOffset-.72));
+    roadWetness*=1.-drain.x*(.28+.72*lineDry);
+    #ifdef RIDGE_FILM
+      float fall=ground.y-${springRunoff[0]}.0-(ground.x-${springRunoff[1]})*(${springRunoff[4]});
+      roadWetness=max(roadWetness,.83*survey.g*(1.-smoothstep(2.,5.6,abs(fall))));
+    #endif
+  #endif
+  vec4 broad=texture2D(weather,ground*vec2(.048,alongRoad(.026))+vec2(ground.y*alongRoad(.0057),0.)+.43);
+  vec4 fine=texture2D(weather,ground*vec2(.28,alongRoad(.225))+.18);
   float lateral=abs(ground.x);
   float shoulder=smoothstep(halfWidth-.18,halfWidth+.05,
     lateral+.23*(fine.g-.5)+.095*(fine.b-.5)+.12*(broad.b-.5));
@@ -119,8 +154,8 @@ const pavement = /* glsl */ `
   float paint=0.0;
   #ifdef GRAVEL
     vec2 weave=.009*(fine.gb-.5)+.036*(broad.bg-.5);
-    primaryUV=ground*.371+weave;
-    otherUV=mat2(.368,.212,-.212,.368)*ground+.59*weave;
+    primaryUV=ground*vec2(.371,alongRoad(.371))+weave;
+    otherUV=mat2(.368,.212,-alongRoad(.212),alongRoad(.368))*ground+.59*weave;
     float trackDist=abs(vBed.z+.061*(fine.g-.5)+.12*(broad.b-.5));
     float trackLine=1.-smoothstep(.064,.208+fine.b*.071,trackDist);
     float eroded=smoothstep(.086,.192,trackDist)*(1.-smoothstep(.231,.413,trackDist));
@@ -129,7 +164,7 @@ const pavement = /* glsl */ `
     patchMix=clamp(.22+.53*embed+.43*trackLine-.24*eroded,.08,.91);
     float loose=smoothstep(halfWidth-1.42,halfWidth+.25,lateral+.47*(fine.g-.5)+.6*drift);
     debrisMix=clamp(loose*.72+.21*smoothstep(.39,.73,fine.r)+.08-rut*.26+.15*eroded,0.,1.);
-    vec2 mudUV=ground*vec2(.386,.341)+weave*.57;
+    vec2 mudUV=ground*vec2(.386,alongRoad(.341))+weave*.57;
     vec3 mudTint=texture2D(silt,mudUV).rgb;
     float siltLayer=clamp(.21+.31*(1.-embed)+.35*trackLine+.46*loose
       -.22*eroded+.31*(fine.r-.5),0.,.94);
@@ -137,15 +172,15 @@ const pavement = /* glsl */ `
     float joint=stripe(metalDistance,.071);
   #else
     rut=vBed.x;
-    primaryUV=ground*.324+vec2(.013*broad.b,.018*broad.g);
-    otherUV=ground*.168+vec2(.025*fine.r,.017*broad.b);
+    primaryUV=ground*vec2(.324,alongRoad(.324))+vec2(.013*broad.b,.018*broad.g);
+    otherUV=ground*vec2(.168,alongRoad(.168))+vec2(.025*fine.r,.017*broad.b);
     // Mottled old bitumen where repeated work has covered longitudinal seams.
-    float slab=texture2D(weather,ground*vec2(.058,.034)+.75).g;
+    float slab=texture2D(weather,ground*vec2(.058,alongRoad(.034))+.75).g;
     patchMix=.14+.46*smoothstep(.3,.72,broad.r)+.29*smoothstep(.52,.56,slab+.13*(fine.r-.5));
     debrisMix=clamp(shoulder*.82+smoothstep(halfWidth-.63,halfWidth,lateral)*.2
       +.10+smoothstep(.48,.74,fine.r)*.18,0.,1.);
   #endif
-  vec2 shoulderUV=ground*.442+vec2(.025*broad.g,.022*broad.b);
+  vec2 shoulderUV=ground*vec2(.442,alongRoad(.442))+vec2(.025*broad.g,.022*broad.b);
   vec3 aggregate=texture2D(map,primaryUV).rgb;
   vec3 filler=texture2D(repairs,otherUV).rgb;
   vec3 chips=texture2D(debris,shoulderUV).rgb;
@@ -157,7 +192,7 @@ const pavement = /* glsl */ `
   #if defined(RAIN) && !defined(UNMARKED)
     // Fine detail can break a thin rim. The centre of a deep pool stays
     // continuous, including across road triangles and survey strips.
-    float fill=pondLevel(ground,halfWidth)+.42*(roadWetness-1.);
+    float fill=survey.r+.42*(roadWetness-1.);
     float rim=clamp(.19*textureLevel-.042*(grain-.10),-.014,.014);
     sheet=smoothstep(.577,.629,fill+rim)*(1.-.89*smoothstep(-.15,.42,lateral-halfWidth))*roadWetness;
   #endif
@@ -173,7 +208,7 @@ const pavement = /* glsl */ `
     substrate=mix(substrate,soil,siltLayer);
     // Eroded streaks along both tyre paths with pale loose aggregate at the
     // edges of the rut. Feather them as their projected width falls below a pixel.
-    float groove=texture2D(weather,vec2(vBed.z*.98,ground.y*.036)).a;
+    float groove=texture2D(weather,vec2(vBed.z*.98,ground.y*alongRoad(.036))).a;
     float streak=(.64+.47*fine.b+.43*groove);
     substrate*=1.-(trackLine*.14+rut*.15)*streak+eroded*(.21+.46*grain);
     wet=(.43+.56*smoothstep(.18,.61,storage))*(1.-.52*shoulder)*roadWetness;
@@ -204,6 +239,23 @@ const pavement = /* glsl */ `
         water=sheet;
       #endif
       substrate*=.85-.44*wet-.12*water;
+      #if defined(MOVING_FRONT) && !defined(RIDGE_FILM)
+        substrate*=mix(vec3(1.36,1.33,1.27),vec3(1.),smoothstep(.0,.63,roadWetness));
+      #endif
+      #ifdef RIDGE_FILM
+        // The narrow outlet at the kerb broadens as the water fans
+        // out across the camber and into the nearest wheel track.
+        float bank=ground.x+halfWidth;
+        float channel=ground.y-${springRunoff[0]}.0-(ground.x-${springRunoff[1]})*(${springRunoff[4]});
+        channel+=.22*(fine.g-.5)+.28*(broad.b-.5);
+        float flow=1.-smoothstep(.19,.42,abs(channel)/(.87+1.6*max(bank,0.)));
+        flow*=smoothstep(-.25,-.038,bank)*(1.-smoothstep(.6,2.4,bank));
+        float stream=roadWetness*flow;
+        wet=max(wet,stream);
+        water=max(water,stream*(.64+.26*fine.b));
+        substrate*=1.-stream*.43;
+        substrate*=mix(vec3(1.36,1.33,1.28),vec3(1.),smoothstep(.0,.63,roadWetness));
+      #endif
     #else
       substrate*=vec3(1.16,1.13,1.08);
     #endif
@@ -221,6 +273,39 @@ const pavement = /* glsl */ `
     #endif
     paint*=decay*(1.-shoulder)*smoothstep(.018,.056,grain);
     substrate=mix(substrate,vec3(.58,.57,.505)*(.76+grain*1.7-wet*.3),paint);
+  #endif
+  #ifdef CIRCUIT_LENGTH
+    // The paint is part of the road, so it follows the actual ruts,
+    // receives tyre marks, and never fights the underlying geometry.
+    float lineDistance=min(ground.y,CIRCUIT_LENGTH-ground.y);
+    float area=stripe(lineDistance,.49)*(1.-shoulder);
+    float cells=sin(ground.x*6.4114)*sin((ground.y-CIRCUIT_LENGTH*step(.5*CIRCUIT_LENGTH,ground.y))*6.4114);
+    float check=mix(.5,smoothstep(-.075,.075,cells),1.-smoothstep(.05,.46,fwidth(ground.y)));
+    float stripeColor=.026+.69*check;
+    float row=ground.y-CIRCUIT_LENGTH+12.;
+    float stall=abs(lateral-2.4);
+    float leading=mod(row+3.5,7.)-5.73;
+    float boxPaint=max(stripe(leading,.084)*stripe(stall,1.31),
+      stripe(stall-1.25,.061)*stripe(leading+.67,.71));
+    boxPaint*=stripe(row,10.36);
+    float gridChalk=clamp(.65+.32*fine.r+.2*broad.r-.12*rut,0.,1.);
+    #ifdef GRAVEL
+      gridChalk*=.77;
+    #else
+      // The blocks are cast into the road mesh. Wear the edges through
+      // the enamel and filter the red/white alternation into the distance.
+      float kerb=smoothstep(.22,.83,vBed.z+wear)*(1.-shoulder);
+      float blockWidth=.026+.91*fwidth(ground.y);
+      float redBlock=smoothstep(-blockWidth,blockWidth,cos(ground.y*1.5707963));
+      redBlock=mix(redBlock,.5,smoothstep(.36,1.52,blockWidth));
+      vec3 enamel=mix(vec3(.54,.51,.432),vec3(.39,.034,.016),redBlock);
+      float edgeWear=kerb*decay*smoothstep(.014,.064,grain);
+      substrate=mix(substrate,enamel*(.70+1.53*grain-.29*wet),edgeWear);
+      paint=max(paint,edgeWear);
+    #endif
+    substrate=mix(substrate,vec3(stripeColor),area*gridChalk);
+    substrate=mix(substrate,vec3(.82,.75,.53),boxPaint*gridChalk);
+    paint=max(paint,max(area,boxPaint)*gridChalk);
   #endif
   // The scanned repair and chip maps continue into the eroded road bed.
   // Interpolated depth, broken rim and ponding come from the displaced mesh.
@@ -252,6 +337,15 @@ const pavement = /* glsl */ `
   #ifndef UNMARKED
     float widthOnGround=clamp(fwidth(ground.x)*.59,.002,.078);
     imprint=readPath(ground,widthOnGround);
+    vec4 print=historyAt(ground);
+    float grainFade=1.-smoothstep(.078,.34,fwidth(ground.x));
+    imprint.x=max(imprint.x,print.r*grainFade);
+    float grit=print.g*smoothstep(.03,.29,grain+.24*fine.r+.086*broad.b);
+    float damp=max(wet,print.b);
+    vec3 depositedClay=mix(vec3(.213,.147,.089),vec3(.058,.034,.018),damp);
+    depositedClay*=.41+fine.b+.77*broad.r+print.a*.31;
+    substrate=mix(substrate,depositedClay,min(.94,grit*(1.33+.36*print.a)));
+    debrisMix=max(debrisMix,grit*.89);
     float variation=.69+.33*fine.b+.31*broad.r;
     float compressed=imprint.x*variation;
     substrate*=1.-min(.66,compressed*.57);
@@ -267,11 +361,11 @@ const pavement = /* glsl */ `
 
 const normals = /* glsl */ `
   vec3 baseN=texture2D(normalMap,primaryUV).xyz*2.-1.;
-  vec3 patchN=texture2D(repairNormals,otherUV).xyz*2.-1.;
-  vec3 chipN=texture2D(debrisNormals,shoulderUV).xyz*2.-1.;
+  vec3 patchN=texture(looseNormals,vec3(otherUV,0.)).xyz*2.-1.;
+  vec3 chipN=texture(looseNormals,vec3(shoulderUV,1.)).xyz*2.-1.;
   vec3 mapN=mix(mix(baseN,patchN,patchMix),chipN,debrisMix);
   #ifdef GRAVEL
-    mapN=mix(mapN,texture2D(siltN,mudUV).rgb*2.-1.,siltLayer*.81);
+    mapN=mix(mapN,texture(looseNormals,vec3(mudUV,2.)).rgb*2.-1.,siltLayer*.81);
     mapN.xy*=mix(1.16,.83,rut)*(1.-.84*joint);
   #endif
   // Pooled water fills the pits first. Preserve a little of the asphalt's
@@ -321,7 +415,7 @@ const reflected = /* glsl */ `
     float nearby=1.-smoothstep(21.,66.,cameraRange);
     float facing=mix(dot(normal,normalize(vViewPosition)),-dot(incident,surfaceUp),.88*water);
     float fresnel=.026+.974*pow(1.-clamp(facing,0.,1.),4.34);
-    vec2 breakup=texture2D(weather,ground*vec2(.17,.55)).ba-.5;
+    vec2 breakup=texture2D(weather,ground*vec2(.17,alongRoad(.55))).ba-.5;
     vec2 smear=mapN.xy*vec2(.054,.096)+mix(.005,.0013,water)*(fine.bg-.5);
     smear+=breakup*vec2(.0016,.0048)*shower;
     vec2 st=sampleUV+clamp(smear,-.035,.035);
@@ -410,23 +504,47 @@ const reflected = /* glsl */ `
     outgoingLight+=(lit*vec3(.044,.045,.039)+spillColour)*grainLight*(1.-.97*water);
   #endif
 
-  // Grounding without a hovering, slope-sensitive transparent plane.
-  vec3 chassis=(axleFrame*vec4(worldPoint,1.)).xyz;
-  vec2 under=abs(chassis.xz-vec2(0.,shadowDims.z));
-  vec2 body=under-shadowDims.xy;
-  float penumbra=length(max(body,0.))+min(max(body.x,body.y),0.);
-  float shadow=1.-smoothstep(-.19,.66,penumbra);
-  vec2 contact=(abs(chassis.xz)-contactDims.xy)*contactDims.zw;
-  float footprint=exp(-dot(contact,contact)*1.39);
-  float groundClearance=abs(chassis.y);
-  shadow*=1.-smoothstep(.15,1.2,groundClearance);
-  footprint*=1.-smoothstep(.09,.37,groundClearance);
-  outgoingLight*=1.-carOcclusion*clamp(.835*shadow+.68*footprint,0.,.979);
+  outgoingLight=onGround(outgoingLight,worldPoint,diffuseColor.rgb,wet,reflectedLight.directDiffuse);
 `;
+
+// Gravel in a storm needs planar reflections, wet film, canopy, shadows
+// and tyre history together. Array slices retain independent UVs and mips
+// while leaving texture units free on 16-sampler WebGL 2 hardware.
+function normalStack(layers){
+  const width=1024,bytes=width*width*4
+  const texture=new T.DataArrayTexture(new Uint8Array(layers*bytes),width,width,layers)
+  texture.generateMipmaps=true
+  texture.minFilter=T.LinearMipmapLinearFilter
+  texture.magFilter=T.LinearFilter
+  texture.wrapS=texture.wrapT=T.RepeatWrapping
+  texture.anisotropy=4
+  let context
+  function store(image,slice){
+    if(!context){
+      const el=document.createElement('canvas')
+      el.width=el.height=width
+      context=el.getContext('2d',{willReadFrequently:true})
+      context.setTransform(1,0,0,-1,0,width)
+    }
+    context.drawImage(image,0,0,width,width)
+    texture.image.data.set(context.getImageData(0,0,width,width).data,bytes*slice)
+    texture.needsUpdate=true
+  }
+  return {texture,store}
+}
 
 function roadFinish(w, reflection) {
   const loader=new T.TextureLoader(w.loader);
-  const maps=sets[w.track.surface].map((path,i)=>{
+  const surface=sets[w.track.surface]
+  const stack=normalStack(surface.length/2-1)
+  const maps=surface.map((path,i)=>{
+    if(i>1&&i%2){
+      loader.load(path,map=>{
+        stack.store(map.image,(i-3)/2)
+        map.dispose()
+      })
+      return null
+    }
     const map=loader.load(path);
     map.wrapS=map.wrapT=T.RepeatWrapping;
     map.anisotropy=i<2?8:4;
@@ -434,38 +552,53 @@ function roadFinish(w, reflection) {
     return map;
   });
   const weather=weatherMap();
+  if(w.frontNoise)w.frontNoise.value=weather
   let ponds;
   if(reflection&&!w.track.layby){
-    const {bytes,width,height}=waterSurvey(w.track);
-    ponds=new T.DataTexture(bytes,width,height,T.RedFormat);
+    const {bytes,width,height,channels}=waterSurvey(w.track);
+    ponds=new T.DataTexture(bytes,width,height,channels===2?T.RGFormat:T.RedFormat);
     ponds.minFilter=ponds.magFilter=T.LinearFilter;
     ponds.needsUpdate=true;
   }
-  const wheelPaths=w.paths=w.track.layby?null:new TyrePaths();
+  const wheelPaths=w.paths=w.track.layby?null:w.track.circuit?new CircuitMarks(w.track):new TyrePaths();
+  const prints=wheelPaths?new RoadPrints(w.track):null
+  if(prints)cuttings(w,prints)
+  const tyreShader=printShader+(w.track.circuit?circuitTraces:traces);
   const mat=new T.MeshStandardMaterial({
     map:maps[0],normalMap:maps[1],vertexColors:true,
     normalScale:new T.Vector2().setScalar(w.forest?.74:.82),
     roughness:w.forest?.91:.84,metalness:0,
   });
   mat.defines={...mat.defines};
+  if(w.solar)mat.defines.ROAD_SHADE=1;
   if(reflection)mat.defines.RAIN=1;
+  if(w.climate.dynamic){
+    mat.defines.MOVING_FRONT=1
+    w.roadFilm={weatherWetness:{value:w.climate.wetness},drain:{value:new T.Vector2()}}
+  }
+  if(ponds?.format===T.RGFormat)mat.defines.RIDGE_FILM=1;
   if(w.gravel)mat.defines.GRAVEL=1;
-  if(w.steppe)mat.defines.LOESS=1;
+  if(w.steppe||w.climate.loess)mat.defines.LOESS=1;
+  if(w.track.circuit){
+    mat.defines.CIRCUIT_LENGTH=w.track.length.toFixed(1);
+  }
   if(w.track.layby)mat.defines.UNMARKED=1;
   if(w.alpine)mat.defines.CENTRE_LINE=1;
   if(w.gorge)mat.defines.TUNNEL=1;
   mat.onBeforeCompile=shader=>{
+    shadeWindow(shader,w)
     shadeCanopy(shader,w,.76);
-    if(wheelPaths)Object.assign(shader.uniforms,wheelPaths.uniforms);
+    shadeDistance(shader,w)
+    if(wheelPaths)Object.assign(shader.uniforms,wheelPaths.uniforms,prints.uniforms);
     Object.assign(shader.uniforms,w.lampUniforms,{
       weatherWetness:{value:w.climate.wetness},
       bridgeSpan:{value:new T.Vector2(...(w.track.bridge||[1e5,-1e5]))},
-      silt:{value:maps[6]},siltN:{value:maps[7]},
+      silt:{value:maps[6]},looseNormals:{value:stack.texture},
       gallerySpan:{value:new T.Vector2(...(w.track.gallery||[1e5,-1e5]))},
-      repairs:{value:maps[2]},repairNormals:{value:maps[3]},
-      debris:{value:maps[4]},debrisNormals:{value:maps[5]},
+      repairs:{value:maps[2]},debris:{value:maps[4]},
       weather:{value:weather},halfWidth:{value:w.track.width*.5},
     });
+    if(w.roadFilm)Object.assign(shader.uniforms,w.roadFilm)
     if(reflection) {
       Object.assign(shader.uniforms,reflection.uniforms);
       shader.vertexShader='varying vec2 roadGrade;\nattribute vec2 grade;\n'+shader.vertexShader
@@ -474,7 +607,7 @@ function roadFinish(w, reflection) {
     shader.vertexShader='varying vec3 vBed;\nattribute vec3 bed;\nattribute vec3 damage;\nvarying vec3 vDamage;\n'+shader.vertexShader
       .replace('#include <begin_vertex>', '#include <begin_vertex>\n vBed=bed;vDamage=damage;');
     if(ponds)shader.uniforms.ponds={value:ponds};
-    shader.fragmentShader=projectors+declarations+(ponds?pondGLSL:'')+(wheelPaths?traces:'')+shader.fragmentShader
+    shader.fragmentShader=projectors+vehicleShadows(w.track.circuit)+declarations+(ponds?pondGLSL:'')+(wheelPaths?tyreShader:'')+shader.fragmentShader
       .replace('#include <map_fragment>',pavement)
       .replace('#include <roughnessmap_fragment>',`
         float roughnessFactor=mix(roughness+.13*(fine.b-.5),.29+.17*fine.r,wet);
@@ -489,46 +622,20 @@ function roadFinish(w, reflection) {
   };
   mat.addEventListener('dispose',()=>{
     wheelPaths?.dispose();
+    prints?.dispose()
     ponds?.dispose();
-    for(const tex of maps.slice(2))tex.dispose();
+    stack.texture.dispose()
+    for(const tex of maps.slice(2))tex?.dispose();
     weather.dispose();
   });
   return mat;
 }
 
-function cavity(h,d,s,base,forest){
-  const {bowl,rim,depth,lip}=hollowDepth(h,d,s,forest);
-  const bed=base-depth+lip;
-  const pool=bowl>0?smooth(-.002,.005,h.level-bed):0;
-  const y=bowl>0?Math.max(bed,Math.min(base,h.level)):bed;
-  return {y,bowl,rim,pool};
-}
-
-// Keep the metre grid everywhere except around the broken surface. Adjacent
-// rows may differ in resolution, so connect the closest advancing edges.
-function subdivide(base,holes,axis,span,lo,hi){
-  const values=base.slice();
-  for(const h of holes){
-    for(let i=-14;i<=14;i++){
-      const q=h[axis]+i*h[span]*.12;
-      if(q>lo+.003&&q<hi-.003&&!base.some(x=>Math.abs(x-q)<.002))values.push(q);
-    }
-  }
-  values.sort((a,b)=>a-b);
-  return values.filter((x,i)=>!i||x-values[i-1]>.002);
-}
-
-function joinRows(idx,a,b,offset){
-  const start=offset-a.length;
-  let i=0,j=0;
-  while(i+1<a.length||j+1<b.length){
-    if(j+1===b.length||(i+1<a.length&&a[i]+a[i+1]<=b[j]+b[j+1])){
-      idx.push(start+i,start+i+1,offset+j);
-      i++;
-    }else{
-      idx.push(offset+j,start+i,offset+j+1);
-      j++;
-    }
+function joinRows(idx,spans,start,offset){
+  for(let k=0;k+2<spans.length;k+=2){
+    const i=spans[k],j=spans[k+1];
+    if(spans[k+2]!==i)idx.push(start+i,start+i+1,offset+j);
+    else idx.push(offset+j,start+i,offset+j+1);
   }
 }
 
@@ -540,7 +647,7 @@ function looseAggregate(w,grit,h){
   function place(angle,radius){
     const d=h.d+Math.cos(angle)*radius*h.a;
     const s=h.s+Math.sin(angle)*radius*h.b;
-    const q=point(track.sample(s),d,roadHeight(d,s,half,forest));
+    const q=point(track.sample(s),d,roadHeight(d,s,half,forest,track));
     const cut=cavity(h,d,s,q.y,forest);
     q.y=cut.y;
     return cut.pool>.25?null:q;
@@ -584,77 +691,71 @@ function looseAggregate(w,grit,h){
   }
 }
 
+// Draw strips separately for culling but give both copies of a shared
+// row the same normal. Keep distinct metre coordinates at the lap line.
+function weldRows(left,right,count){
+  const a=left.attributes,b=right.attributes;
+  const start=a.position.count-count;
+  const n=new T.Vector3(),v=new T.Vector3();
+  for(let i=0;i<count;i++){
+    const j=start+i;
+    n.fromBufferAttribute(a.normal,j).add(v.fromBufferAttribute(b.normal,i)).normalize();
+    a.normal.setXYZ(j,n.x,n.y,n.z);
+    b.normal.setXYZ(i,n.x,n.y,n.z);
+    for(const key in a)if(key!=='uv'&&key!=='normal')a[key].copyAt(j,b[key],i);
+  }
+}
+
+function roadTint(s,d,i,t,forest){
+  const c=color(0xffffff,.82+noise(s*.08,i*.65)*.23+noise(s*.38,i*.76)*.12);
+  if(t>0)c.lerp(color(forest?0x695a40:0x9b9561),smooth(.45,2.3,t)*.85);
+  if(forest){
+    const shade=noise(s*.062+d*.11,d*.21-s*.028);
+    const canopy=smooth(.15,.83,noise(s*.017,1));
+    c.multiplyScalar(.96+.12*noise(s*.2,i)-.42*shade*canopy);
+  }
+  return c;
+}
+
 export function makeRoad(w){
   const {track,gravel:forest}=w;
   const half=track.width*.5;
-  const reflection=w.shallows=w.climate.wetness>0?new WetMirror(track):null;
+  const reflection=w.shallows=w.climate.wetness>0||w.climate.dynamic?new WetMirror(track):null;
   const road=roadFinish(w,reflection);
   const damage=damageSites(track,!!reflection);
   const rand=random(1321);
   const material=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide});
-  const N=forest?36:14;
-  const roadColumns=Array.from({length:N+1},(_,i)=>half*(2*i/N-1));
-  const across=[-half-2.4,-half-1.6,-half-.93,-half-.32,...roadColumns,
-    half+.32,half+.93,half+1.6,half+2.4];
+  const grid=roadGrid(track,damage),{N,across}=grid;
+  const bed={};
+  let firstStrip,lastStrip;
   function strip(s0,s1) {
     const pos=[],idx=[],col=[],uv=[],wear=[],storage=[],grade=[];
-    const holes=damage.filter(h=>h.s+h.b*1.72>=s0&&h.s-h.b*1.72<=s1);
-    const rows=subdivide(Array.from({length:s1-s0+1},(_,i)=>s0+i),holes,'s','b',s0,s1);
-    for(const joint of track.bridge||[]){
-      for(const delta of [-.25,-.15,-.095,-.048,.048,.095,.15,.25]){
-        if(joint+delta>s0&&joint+delta<s1)rows.push(joint+delta);
-      }
-    }
-    if(track.bridge)rows.sort((a,b)=>a-b);
+    const {rows,holes}=grid.section(s0,s1);
     const grit={pos:[],idx:[],col:[]};
-    let previous;
+    let previous,firstCount;
     for(const s of rows){
-      const p=track.sample(s);
-      const local=holes.filter(h=>Math.abs(h.s-s)<h.b*1.71);
-      const columns=local.length?subdivide(across,local,'d','a',-half,half):across;
-      if(previous)joinRows(idx,previous,columns,pos.length/3);
+      const row=grid.row(s,holes),{p,columns}=row;
+      if(!previous)firstCount=columns.length;
+      if(previous)joinRows(idx,grid.join(previous,columns),pos.length/3-previous.length,pos.length/3);
       previous=columns;
       for(const d of columns){
         // Keep the original shade field continuous through the refined rows.
         const i=Math.abs(d)<=half?4+(d/half+1)*N*.5:across.indexOf(d);
-        const q=point(p,d);
+        const q=grid.vertex(row,d,w.ground,bed);
         const t=Math.abs(d)-half;
-        const bed=bedSample(s,d,half,forest);
-        if(track.layby){
-          const bowl=((d+1.44-.13*Math.sin(1.6*s))/1.37)**2+((s-1.08)/4.2)**2;
-          bed.level+=.024+.239*(1.-smooth(.34,1.32,bowl));
-          bed.height*=.27;
-        }
-        storage.push(bed.rut,bed.level,bed.trace);
+        // Gravel uses z for the compacted track, tarmac for the cast kerb.
+        storage.push(bed.rut,bed.level,forest?bed.trace:bed.kerb);
         if(reflection){
           const co=Math.cos(p.heading),sn=Math.sin(p.heading);
           const bank=p.bank-(track.layby?0:.04*d/(half*half));
           grade.push(-co*bank-sn*p.slope,co*p.slope-sn*bank);
         }
-        if(t>0) {
-          const base=roadHeight(Math.sign(d)*half,s,half,forest);
-          const span=track.bridge;
-          const deck=span?smooth(-1.5,0,Math.min(s-span[0],span[1]-s)):0;
-          const edge=mix(t,.68*t,deck);
-          if(deck>0){
-            q.copy(point(p,Math.sign(d)*(half+edge)));
-          }
-          q.y=mix(q.y+base-.028*edge,w.ground(q.x,q.z)-.04,smooth(.5,2.22,edge)*(1-deck));
-        } else q.y+=bed.height+jointHeight(track,s);
-        const c=color(0xffffff,.82+noise(s*.08,i*.65)*.23+noise(s*.38,i*.76)*.12);
-        if(t>0)c.lerp(color(forest?0x695a40:0x9b9561),smooth(.45,2.3,t)*.85);
-        if(forest){
-          const shade=noise(s*.062+d*.11,d*.21-s*.028);
-          const canopy=smooth(.15,.83,noise(s*.017,1));
-          c.multiplyScalar(.96+.12*noise(s*.2,i)-.42*shade*canopy);
+        wear.push(bed.bowl,bed.rim,bed.pool);
+        const c=roadTint(s,d,i,t,forest);
+        if(track.circuit&&s>track.length-8){
+          const end=s-track.length;
+          c.lerp(roadTint(end,d,i,t,forest),smooth(-8,0,end));
         }
-        const h=local.find(h=>Math.abs(d-h.d)<1.68*h.a);
-        if(h){
-          const cut=cavity(h,d,s,q.y,forest);
-          const floor=w.ground(q.x,q.z)+.004;
-          q.y=Math.max(Math.min(floor,q.y),cut.y);
-          wear.push(cut.bowl,cut.rim,cut.pool);
-        }else wear.push(0,0,0);
         pos.push(q.x,q.y,q.z);col.push(c.r,c.g,c.b);uv.push(d,s);
       }
       if(!Number.isInteger(s))continue;
@@ -665,7 +766,7 @@ export function makeRoad(w){
         const d=side*(half+.18-rand()**2*(forest?1.15:.49));
         const dd=Math.min(half,Math.abs(d))*side;
         const offset=rand()-.5;
-        const center=point(p,d,roadHeight(dd,s,half,forest)+.008,offset);
+        const center=point(p,d,roadHeight(dd,s,half,forest,track)+.008,offset);
         const leaf=forest&&rand()<.65;
         const tint=color(leaf?(rand()<.65?0x986127:0xb18136):0x857869,.44+rand()*.84);
         const r=(.011+rand()**2*.038)*(leaf?1.6:1);
@@ -682,9 +783,16 @@ export function makeRoad(w){
     }
     for(const h of holes)if(h.s>=s0&&h.s<s1)looseAggregate(w,grit,h);
     const geo=geometry(pos,idx,col,uv);
+    bakeRoadShade(geo,w.solar)
     geo.setAttribute('bed',new T.Float32BufferAttribute(storage,3));
     if(reflection)geo.setAttribute('grade',new T.Float32BufferAttribute(grade,2));
     geo.setAttribute('damage',new T.Float32BufferAttribute(wear,3));
+    if(track.circuit){
+      firstStrip??=geo;
+      if(lastStrip)weldRows(lastStrip,geo,firstCount);
+      if(s1===track.length)weldRows(geo,firstStrip,previous.length);
+      lastStrip=geo;
+    }
     const mesh=new T.Mesh(geo,road);
     mesh.name='Road surface';
     mesh.receiveShadow=true;
@@ -693,11 +801,7 @@ export function makeRoad(w){
     flakes.receiveShadow=true;
     w.put(flakes,42);
   }
-  for(let s=-82;s<track.length+88;s+=184)strip(s,Math.min(track.length+88,s+184));
-  if(!track.layby){
-    strip(-liaisonLength,-82);
-    strip(track.length+88,track.length+liaisonLength);
-  }
+  grid.strips(strip);
   if(!forest)rubber(w);
 }
 

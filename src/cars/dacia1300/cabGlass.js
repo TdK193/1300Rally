@@ -1,3 +1,4 @@
+import {cabinFittings} from '../battle/bonnets.js'
 import * as THREE from 'three'
 import { deck } from './extPaint.js'
 import {noseSweep} from './bonnet.js'
@@ -8,8 +9,10 @@ import {doorOptics} from './mirrorMount.js'
 import {weatherGlass} from './mirrorGlass.js'
 import { batch, block, canvasMap, group, mesh, seeded, surface, tube } from './cabParts.js'
 
-function bonnet(shell, m, entry) {
+function bonnet(shell, m, entry, wings) {
   // Viewed from 34 cm to the left of the car's midline. Match the bodywork's paint.
+  // The door caps also use m.paint, but are inside the car.
+  const paint=m.paint.clone()
   const bands = [-.797, -.668, -.214, -.201, -.183, -.023, .023, .183, .201, .214, .668, .797]
   const top = (x, t) => [
     .34 + x * (1 - .047 * t * t),
@@ -17,30 +20,45 @@ function bonnet(shell, m, entry) {
     -1.02 - 1.61 * t + (.072*x*x+noseSweep(x)) * t ** 5,
   ]
   if(entry?.roadTrim&&!entry?.estate){
-    surface(shell,m.paint,80,22,(u,v)=>top((u-.5)*1.594,v))
-  }else if(entry?.estate||entry?.works||entry?.id==='tour'){
-    const body=m.paint.clone()
+    surface(shell,paint,80,22,(u,v)=>top((u-.5)*1.594,v))
+    m.bonnetColours=[paint]
+  }else if(entry?.battle||entry?.estate||entry?.works||entry?.id==='tour'){
+    const body=paint
+    m.bonnetColours=[body]
     body.map=deck(false,entry)
     body.color.setHex(0xffffff)
-    const panel=surface(shell,body,72,16,(u,v)=>top((u-.5)*1.594,v))
-    const {position,uv}=panel.geometry.attributes
-    for(let i=0;i<uv.count;i++){
-      const z=-.833-1.153*uv.getY(i)
-      uv.setXY(i,.5+.5*(position.getX(i)-.34),.5-z/4.8)
+    function strip(parent,left,right,from,to,cols,rows){
+      const panel=surface(parent,body,cols,rows,(u,v)=>top(left+(right-left)*u,from+(to-from)*v))
+      const {position,uv}=panel.geometry.attributes
+      for(let i=0;i<uv.count;i++){
+        const z=-.833-1.153*(from+(to-from)*uv.getY(i))
+        uv.setXY(i,.5+.5*(position.getX(i)-.34),.5-z/4.8)
+      }
+    }
+    if(wings){
+      // The scuttle and wing tops must stay when the bonnet tears away.
+      strip(shell,-.668,.668,.144,1,60,14)
+      strip(wings,-.797,.797,0,.144,72,3)
+      strip(wings,-.797,-.668,.144,1,7,14)
+      strip(wings,.668,.797,.144,1,7,14)
+      cabinFittings(shell,m,entry,top)
+    }else{
+      strip(shell,-.797,.797,0,1,72,16)
     }
   }else for (let i = 1; i < bands.length; i++) {
-    const color = [3, 5, 7, 9].includes(i) ? m.lacquer : m.paint
+    m.bonnetColours??=[paint,m.lacquer.clone()]
+    const color = m.bonnetColours[[3,5,7,9].includes(i)?1:0]
     surface(shell, color, 8, 15, (u, v) => top(THREE.MathUtils.lerp(bands[i - 1], bands[i], u), v))
   }
   for (const x of [-.668, .668])
-    tube(shell, m.graphite, .0019, [0, .35, .6, .84, 1].map(t => top(x, t)))
+    tube(wings||shell, m.graphite, .0019, [0, .35, .6, .84, 1].map(t => top(x, t)))
 }
 
-function surround(shell, m) {
+function surround(shell, m, doors) {
   screenFrame(shell,m)
   for (const s of [-1, 1]) {
     const corner = .34 + .783 * s
-    const side = group(shell, corner + .009 * s, -.211, -.526)
+    const side = group(doors.get(s), corner + .009 * s, -.211, -.526)
     block(side, m.paint, .051, .03, .84, 0, .014, 0, .006)
     block(side, m.black, .027, .026, .84, 0, .03, 0, .004)
     block(side, m.bright, .006, .004, .84, -.014 * s, .028, 0)
@@ -90,18 +108,18 @@ function windscreen(shell) {
     }
   })
   const mat = new THREE.MeshBasicMaterial({ map, transparent: true, toneMapped: false, depthWrite: false })
-  glazing(mat)
   surface(shell,mat,40,4,(u,v)=>onScreen(u*2-1,v))
+  return glazing(mat)
 }
 
-export function glassAndTrim(shell, m, entry, hood=shell) {
+export function glassAndTrim(shell, m, entry, hood=shell, wings=null, doors) {
   if(entry?.family){
     const paint=m.paint
     m.paint=new THREE.MeshPhysicalMaterial({color:paint.color,roughness:.29,metalness:.18,
       clearcoat:.78,clearcoatRoughness:.17})
-  }else bonnet(hood, m, entry)
-  surround(shell, m)
-  windscreen(shell)
+  }else bonnet(hood, m, entry, wings)
+  surround(shell, m, doors)
+  return windscreen(shell)
 }
 
 export function rearview(root, m, family) {
@@ -150,8 +168,8 @@ export function rearview(root, m, family) {
   return {
     mirror,outside,updateMirror:weatherGlass(sideGlass,outside,lens),
     setMirror(centre,door) {
-      bind(glass,centre,0xe2e7e5)
-      bind(sideGlass,door,0xc3cdd0)
+      bind(glass,centre,0xeff4f1)
+      bind(sideGlass,door,0xdde8eb)
     },
   }
 }

@@ -3,16 +3,23 @@ import {fitCarrier,moveCarrier} from './carrier.js'
 import {leavingDeck} from './bridge.js'
 import {audience,scatter} from './scatter.js'
 import {moveDebris} from './debris.js'
+import {moveShed} from './droppedWheel.js'
+import {movePanels} from './droppedPanel.js'
 import {collide} from './scenery.js'
-import {terrainFrame,moveField} from './offroad.js'
+import {terrainFrame,moveField,wrapStation} from './offroad.js'
 import {leaveRoad,stepExcursion} from './excursion.js'
 import {freshCondition,conditionStep} from './damage.js'
+import {groundContact} from './metalContact.js'
 import {consumeFuel} from './mass.js'
 import {clamp, mix} from './stages.js'
 import {RoadFilm} from './roadFilm.js'
+import {RoadContacts} from './roadContacts.js'
+import {RoadHistory,recordRoad} from './roadHistory.js'
 import {WiperDrive} from './wipers.js'
 import {localWeather} from './climate.js'
-import {damageSites,coverAt,roadWetness} from './surface.js'
+import {updateConditions} from './forecast.js'
+import {damageSites,coverAt} from './surface.js'
+import {sampleFilm} from './hydrology.js'
 import {newTyres,followRoad} from './suspension.js'
 import {railSections,resolveVerge} from './edges.js'
 import {rideState,settleRide} from './runningGear.js'
@@ -39,28 +46,32 @@ export class Vehicle {
     this.track=track
     this.spec={...spec}
     this.litres=spec.loads?.litres??0
-    this.climate=climate
+    this.climate=climate.plan?{...climate}:climate
     this.rails=railSections(track)
-    this.damage=damageSites(track,climate.wetness>0)
+    this.damage=damageSites(track,climate.dynamic||climate.wetness>0)
     this.wiper=new WiperDrive(climate.rain)
     this.film=new RoadFilm()
+    this.history=new RoadHistory(track)
     this.condition=freshCondition()
     this.lights=true
     this.elapsed=0; this.penalty=0; this.splits=[]; this.impact=0
     this.recover(0)
   }
-  recover(s){
+  recover(s,offset=0){
+    if(this.track.circuit)s=wrapStation(this.track,s)
     this.film.surges=[]
     this.film.splash=0
-    Object.assign(this,{s,field:null,excursion:null,offset:0,yaw:0,u:0,v:0,rate:0,steer:0,aim:0,rackRate:0,feedback:0,gas:0,brake:0,
+    this.roadContacts=new RoadContacts()
+    Object.assign(this,{s,field:null,excursion:null,offset,yaw:0,u:0,v:0,rate:0,steer:0,aim:0,rackRate:0,feedback:0,gas:0,brake:0,
       drive:{coupled:!!this.spec.centreDiff},shaftForce:0,limiting:false,gear:1,rpm:this.condition.failure?0:this.spec.idle,roll:0,pitch:0,heave:0,spin:0,revWait:0,
       shiftWait:0,oldGear:1,brakeReach:0,shiftQueue:0,clutch:0,ax:0,ay:0,impact:0,slip:0,gravel:0,shake:0,wheelSlip:0,
       bump:0,bumpSide:0,bumpCount:0,bumpLevel:0,knocks:Array(8),wheelDrop:[0,0,0,0],
       wheelSpin:[0,0,0,0],wheelSteer:[0,0,0,0],waterByWheel:[0,0,0,0],
       ride:rideState(this.spec),tyres:newTyres(this.spec,this.climate,this.tyres),roughness:0,puddle:0,shoulder:0,lockup:0,scrub:0,
-      impactCount:0,contactSurface:null,hitSide:0,scrape:0,handbrake:false,
+      impactCount:0,contactSurface:null,hitSide:0,scrape:0,handbrake:false,draft:0,
       kickRoll:0,kickPitch:0,rollRate:0,pitchRate:0,odometer:this.odometer||0})
     conditionStep(this,0)
+    groundContact(this,0)
     if(this.track.points){
       const p=this.track.sample(s)
       followRoad(this,p,0)
@@ -69,21 +80,21 @@ export class Vehicle {
   }
   get speed(){return (this.excursion?.velocity.length()??Math.hypot(this.u,this.v))*3.6}
   get cover(){return coverAt(this.track,this.s)}
-  get wetness(){return roadWetness(this.track,this.s,this.offset,this.climate.wetness)}
+  get wetness(){return sampleFilm(this.track,this.s,this.offset,this.climate.wetness,this.climate)}
   get time(){return this.elapsed+this.penalty}
-  get finished(){return this.s>=this.track.length&&!this.condition.failure}
+  get finished(){return !this.track.circuit&&this.s>=this.track.length&&!this.condition.failure}
   get retired(){return !!this.condition.failure&&(this.excursion?!!this.excursion.stranded:this.condition.still>.92)}
   get view(){
     return {field:this.field,audience:this.audience,wreckage:this.wreckage,debris:this.debris,barriers:this.barriers,excursion:this.excursion,litres:this.litres,condition:this.condition,steer:this.steer,spin:this.spin,brake:this.brake,gear:this.gear,rpm:this.rpm,
-      fourWheelDrive:!!this.drive.coupled,
+      fourWheelDrive:!!this.drive.coupled,countdown:this.countdown,
       carrier:this.carrier,roll:this.roll+this.kickRoll,pitch:this.pitch+this.kickPitch,heave:this.heave,speed:this.speed,
       shiftWait:this.shiftWait,oldGear:this.oldGear,brakeReach:this.brakeReach,
       lateral:this.ay,forward:this.ax,turnRate:this.rate,shakeSpeed:this.shake,
       tyres:this.tyres,wheelSpin:this.wheelSpin,wheelSteer:this.wheelSteer,odometer:this.odometer,
       wheelDrop:this.wheelDrop,steeringAngle:this.steer*(this.spec.steeringRatio||steeringRatio),
       throttle:this.gas,time:this.elapsed,penalty:this.penalty,slip:this.slip,lights:this.lights,handbrake:this.handbrake,
-      film:this.film,parkedFor:this.wiper.clock-this.wiper.parkedAt,period:this.wiper.duration,
-      rain:this.climate.rain,rainClock:this.wiper.clock,sweep:this.wiper.turns,cover:this.cover}
+      history:this.history,film:this.film,parkedFor:this.wiper.clock-this.wiper.parkedAt,period:this.wiper.duration,
+      rain:this.climate.rain,rainClock:this.wiper.clock,sweep:this.wiper.turns,screen:this.wiper,cover:this.cover}
   }
   stage(gas,dt){
     stageMotor(this,gas,dt)
@@ -104,25 +115,33 @@ export class Vehicle {
     const c=this.spec, track=this.track, centre=track.sample(this.s)
     const a=Math.abs(this.u)
     this.elapsed+=dt
+    updateConditions(this)
+    if(this.excursion)this.history.land(this.elapsed)
     this.handbrake=!!input.hand
     this.brakeReach=clamp(this.brakeReach+(this.handbrake?6.5:-5.2)*dt,0,1)
     this.wiper.step(dt,this.u,this.cover)
     conditionStep(this,dt)
     if(this.carrier)moveCarrier(this,dt)
-    moveDebris(this,dt)
+    if(!this.sharedWorld){
+      moveDebris(this,dt)
+      if(this.condition.shed)moveShed(this,dt)
+      if(this.condition.panels)movePanels(this,dt)
+    }
     this.impact=Math.max(0,this.impact-2.7*dt)
     if(this.excursion){
       stepExcursion(this,input,dt)
-      scatter(this,dt)
+      if(!this.sharedWorld)scatter(this,dt)
       consumeFuel(this,dt)
+      groundContact(this,dt)
       return
     }
     const p=terrainFrame(this,centre,dt)
     if(this.field&&(leavingDeck(this)||reachWater(this)||this.field.rough>.665||this.field.air>.83||Math.abs(this.ride.roll)>1.03)){
       leaveRoad(this,Math.sign(this.offset)||1)
       stepExcursion(this,input,dt)
-      scatter(this,dt)
+      if(!this.sharedWorld)scatter(this,dt)
       consumeFuel(this,dt)
+      groundContact(this,dt)
       return
     }
     followRoad(this,p,dt)
@@ -194,12 +213,15 @@ export class Vehicle {
       this.yaw+=dt*(this.rate-p.curvature*ds)
       this.yaw=Math.atan2(Math.sin(this.yaw),Math.cos(this.yaw))
       const min=track.entryLimit??-4
-      this.s=clamp(this.s+ds*dt,min,track.length)
-      if(this.s<=min&&ds<0)this.u=0
+      if(track.circuit)this.s=wrapStation(track,this.s+ds*dt)
+      else{
+        this.s=clamp(this.s+ds*dt,min,track.length)
+        if(this.s<=min&&ds<0)this.u=0
+      }
     }
     resolveVerge(this,dt)
     collide(this)
-    scatter(this,dt)
+    if(!this.sharedWorld)scatter(this,dt)
     if(this.condition.failure&&this.condition.still>.38){
       this.u=this.v=this.rate=0
       for(const t of this.tyres)t.speed=0
@@ -207,9 +229,12 @@ export class Vehicle {
     this.ax=damp(this.ax,acc,10,dt);this.ay=damp(this.ay,lat,9,dt)
     this.ride.ax=acc;this.ride.ay=lat
     consumeFuel(this,dt)
+    groundContact(this,dt)
     this.film.advance(this,dt)
+    recordRoad(this,dt)
+    this.roadContacts.step(this,dt)
     this.spin+=this.u*dt/c.wheelRadius
     this.odometer+=this.speed*dt/3.6
-    if(this.s>=track.splits[this.splits.length])this.splits.push(this.time)
+    if(!track.circuit&&this.s>=track.splits[this.splits.length])this.splits.push(this.time)
   }
 }

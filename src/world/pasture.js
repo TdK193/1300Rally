@@ -120,7 +120,7 @@ export function shadePastures(mat,w){
     heathNoise:{value:weatherField(w)},localLand:{value:coverTexture(w)}
   }
   mat.onBeforeCompile=shader=>{
-    receiveLamps(shader,w)
+    receiveLamps(shader,w,1,true)
     shadeCanopy(shader,w)
     Object.assign(shader.uniforms,uniforms)
     shader.vertexShader='attribute vec4 yard; varying vec4 vYard;\n'+shader.vertexShader

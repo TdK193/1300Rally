@@ -6,7 +6,7 @@ const rotated=new Vector3()
 // The end farthest from the torn bracket remains pinned. Both ends can
 // drop together after a square hit. Use the same joint for the chrome,
 // number-plate lamps, rubber overriders and auxiliary light brackets.
-function bracket(beam,c,axle,travel){
+export function bracket(beam,c,axle,travel){
   const left=c?.corners[axle].mount||0,right=c?.corners[axle+2].mount||0
   const side=(right-left)/Math.max(left,right,.035)
   const both=1-Math.abs(side)
