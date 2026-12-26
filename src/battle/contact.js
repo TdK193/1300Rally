@@ -276,7 +276,7 @@ function collide(a,b,onHit){
 // ahead. The wake spreads and weakens with distance. Three cars in a
 // line can tow each other but reductions never stack on the last car.
 function slipstream(a,bodies,blend,dt){
-  let wake=0,spray=0,strongest=0,wet=false,sideHit=0
+  let wake=0,grit=0,mist=0,strongest=0,wet=false,sideHit=0
   if(a.v.u>9&&!a.v.excursion)for(let i=0;i<bodies.length;i++){
     const b=bodies[i]
     if(b===a||b.entry.status!=='racing'||b.v.u<9||b.v.excursion||a.co*b.co+a.si*b.si<.95)continue
@@ -297,7 +297,8 @@ function slipstream(a,bodies,blend,dt){
     const dirt=(.11*b.v.gravel+.15*b.v.shoulder)*contact
     const water=.031*(l.wet*left+r.wet*right)+.38*b.v.puddle*contact
     const hit=plume*(dirt+water)
-    spray+=hit
+    grit+=plume*dirt
+    mist+=plume*water
     if(hit>0)a.v.film.deposits.plume(clamp((dx*a.co+dz*a.si)/(a.a+b.a),-1,1),plume*dirt,plume*water,dt)
     if(hit>strongest){
       strongest=hit
@@ -306,7 +307,10 @@ function slipstream(a,bodies,blend,dt){
     }
   }
   a.v.draft+=(wake-a.v.draft)*blend
-  if(spray>0)a.v.wiper.deposit(spray*dt)
+  // The drop sound uses the full plume. Only material carried in the
+  // spray soils the screen, and clear spray lifts existing residue.
+  if(mist>0)a.v.wiper.rinse(mist*dt)
+  if(grit>0)a.v.wiper.deposit(grit*dt)
   a.v.roadContacts.screen(a.v,dt,strongest,sideHit,wet)
 }
 

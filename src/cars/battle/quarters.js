@@ -140,22 +140,9 @@ const designs={
   }
 }
 
-function dust(c,e,s){
+function paintChips(c,e,s){
   const r=random(907+Number(e.number)*64+s)
   const axle=e.family==='pickup'?1338:e.family==='sport'?1120:e.family==='eleven'?1135:1221
-  const shade=c.createLinearGradient(0,-636,0,-227)
-  shade.addColorStop(0,'rgba(61,41,24,0)')
-  shade.addColorStop(.7,'rgba(57,41,26,.11)')
-  shade.addColorStop(1,'rgba(37,23,9,.45)')
-  box(c,shade,-2400,-636,4800,499)
-  for(const z of [-axle,axle]){
-    for(let i=0;i<790;i++){
-      const radius=.56+6*r()**4,t=r()**1.65
-      const x=z+267+t*987,y=-283-(1-t*.54)*r()**1.9*365+t*106
-      c.globalAlpha=(1-t)*(.16+.48*r())
-      box(c,r()>.56?'#5e422c':'#aa8661',x,y,radius*(1+r()),radius)
-    }
-  }
   // Old chips behind the front arch and along the leading edge of the sill.
   for(let n=0;n<57;n++){
     const x=-axle+415+r()**3*488,y=-318-r()**2*221
@@ -171,6 +158,6 @@ export function sidePaint(c,w,h,s,e){
   box(c,e.colour,0,0,w,h)
   place(c,w/2,h,-s*w/4800,h/high,()=>{
     designs[e.design](c,e,-s)
-    dust(c,e,s)
+    paintChips(c,e,s)
   })
 }

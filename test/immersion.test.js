@@ -27,6 +27,7 @@ function approach(s,degrees=34,speed=80,world=gorge,livery=null){
 
 test('the Break takes a glancing swim and clears its intake on the way out',()=>{
   const v=approach(1663)
+  v.film.deposits.mud.fill(.8)
   let deepest=0,wet=0,count=0
   for(let i=0;i<800&&!v.penalty;i++){
     v.advance(n)
@@ -40,11 +41,14 @@ test('the Break takes a glancing swim and clears its intake on the way out',()=>
   assert.equal(v.condition.failure,'')
   assert.equal(v.penalty,5)
   assert.equal(v.excursion,null)
+  assert.ok(Math.max(...v.film.deposits.scour)>.5)
+  assert.ok(Math.min(...v.film.deposits.mud)<.55)
   assert.ok(v.rpm>500)
 })
 
 test('a nose-first plunge floods the intake, leaves the car in the current and replays exactly',()=>{
   const v=approach(1506),tape=new RallyTape(),samples=new Map()
+  v.film.deposits.grit.fill(.7)
   let snapshot
   for(let i=0;i<945&&!v.retired;i++){
     tape.advance(v,n)
@@ -52,7 +56,7 @@ test('a nose-first plunge floods the intake, leaves the car in the current and r
     if(!f)continue
     if(f.splashes?.length&&!snapshot)snapshot=forkVehicle(v)
     if([118,136,208,297,389].includes(tape.tick)){
-      samples.set(tape.tick,structuredClone([f,v.condition.intakeWater,v.rpm]))
+      samples.set(tape.tick,structuredClone([f,v.condition.intakeWater,v.rpm,v.film.deposits]))
     }
   }
   assert.ok(v.retired&&v.excursion.stranded&&!v.finished)
@@ -74,7 +78,7 @@ test('a nose-first plunge floods the intake, leaves the car in the current and r
   assert.equal(samples.size,5)
   for(const tick of [389,118,208,297,136,118]){
     const car=reader.atTick(tick)
-    assert.deepEqual(structuredClone([car.excursion,car.condition.intakeWater,car.rpm]),samples.get(tick))
+    assert.deepEqual(structuredClone([car.excursion,car.condition.intakeWater,car.rpm,car.film.deposits]),samples.get(tick))
   }
   assert.ok(reader.atTick(tape.tick).retired)
   assert.equal(service(v),0)

@@ -97,6 +97,9 @@ export function immerse(v,spin,dt){
     relative.crossVectors(spin,arm).add(f.velocity).sub(current)
     const speed=relative.length()
     waterSpeed+=speed*dip
+    const dose=dt*area*dip*(1+.22*Math.min(18,speed))
+    v.film.immerse((x<0?0:2)+(z<0?0:1),dose)
+    if(y>.85&&z<0)v.wiper.rinse(dose)
     const drag=Math.min(mass*.0185,dt*500*area*dip*speed)
     force.copy(relative).multiplyScalar(-drag)
     const seal=y<.4?1:.27+.73*trapped

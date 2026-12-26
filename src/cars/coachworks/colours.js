@@ -98,21 +98,11 @@ export function coatSides(c,w,h,s,e){
   }
   for(const z of p.door)shade(c,x(z*1000),-p.handle*1000,123,33,.52)
   for(const z of [-p.axle,p.axle])shade(c,x(z*1000),-p.radius*1000,456,396,.47)
-  // Lower edge contact shadows, stone marks and a hand-washed road trim.
+  // Keep the sill shadow in the paint. Wheel spray lives in the road coat.
   const g=c.createLinearGradient(0,-566,0,-205)
-  g.addColorStop(0,'rgba(81,55,33,0)');g.addColorStop(.8,'rgba(72,52,37,'+(e.roadTrim?.055:.213)+')')
-  g.addColorStop(1,'rgba(41,32,28,.46)')
+  g.addColorStop(0,'rgba(27,27,29,0)');g.addColorStop(.8,'rgba(27,27,29,.055)')
+  g.addColorStop(1,'rgba(27,27,29,.38)')
   c.fillStyle=g;c.fillRect(-2400,-566,4800,566)
-  let seed=5+s
-  const rnd=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296)
-  for(const z of [-p.axle,p.axle]){
-    for(let i=0;i<(e.roadTrim?520:7520);i++){
-      const a=rnd()*2.38,r=340+rnd()**2*359,sz=.41+rnd()**4*5
-      const u=x(z*1000+r*Math.cos(a)+116*rnd()),v=-288-r*.602*Math.sin(a)+142*rnd()
-      c.fillStyle=`rgba(102,74,45,${.06+.34*rnd()})`
-      c.fillRect(u,v,sz*(.75+1.23*rnd()),sz)
-    }
-  }
   c.restore()
 }
 export function coatTop(c,w,h,e,end){

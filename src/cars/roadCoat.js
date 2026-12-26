@@ -4,7 +4,7 @@ import {roadPattern} from './roadPattern.js'
 // Share the texture, never the wheel history. Sample it in car space so
 // that the same streak crosses the door seam, sill and wing. The livery
 // shifts the grain, never the amount picked up in the simulation.
-const channels=['dust','mud','grit','silt','damp','burst','nose']
+const channels=['dust','mud','grit','silt','damp','burst','nose','runoff','scour']
 export function coatUniforms(entry,axle=1.22){
   let seed=0
   for(const letter of String(entry?.number??'17'))seed=31*seed+letter.charCodeAt(0)
@@ -72,6 +72,7 @@ const pigments=/* glsl */ `
   uniform sampler2D roadPattern;
   uniform vec3 coatLayout;
   uniform vec4 coat_dust,coat_mud,coat_grit,coat_silt,coat_damp,coat_burst,coat_nose;
+  uniform vec4 coat_runoff,coat_scour;
   struct Sediment { vec3 colour; float amount; float wet; };
   Sediment pigment(vec4 supply,float damp,vec4 trace,vec4 flecks,float mist,float fan){
     float earth=clamp(trace.r*1.46+flecks.r*.54-.58,0.,1.);
@@ -129,9 +130,22 @@ const pigments=/* glsl */ `
     float wake=rear*(.78+.22*wing);
     float low=1.-smoothstep(.21,.98,h);
     float back=1.-smoothstep(.69,1.46,h);
+    // Break the coat along the existing drainage trails. Rain opens up
+    // exposed upper panels first. Water from below scours sills and arches.
+    // No clock here: these paths stay clean when the paint dries.
+    float exposed=clamp(.65*(1.-low)+.35*n.y,0.,1.);
+    float runs=dot(coat_runoff,wheel)*(.15+.54*exposed+.62*mask.b);
+    float splash=dot(coat_scour,wheel)*(.58*low+.35*arch+.16*wing);
+    float clump=clamp(mask.g+.61*fine.g+.42*mask.a,0.,1.);
+    float cleared=smoothstep(.04,.94,runs+splash+(.46-mask.r)*.25*max(runs,splash));
+    soil*=1.-cleared*(.92-.43*clump);
     float thrown=wing*(.69*arch+rise*(1.-smoothstep(.27,.78+.21*min(1.6,max(0.,offset)),h)));
+    // Wheel fans belong to the coat, so even the finest flecks on the
+    // lower doors, valances and sill can wash off a light-coloured car.
+    float flecks=mask.g+.72*fine.g+.91*mask.a;
     float mist=.079+.68*low+.54*wake*back+.26*thrown+.18*n.y+.18*rear;
     float fan=.032+.38*low+.85*thrown+wake*(.18+.53*back)+.18*front*low;
+    fan+=(.87*thrown+.38*low)*flecks;
     // Material thrown off the tread fans upwards, then breaks into
     // separate spatters higher on the door. Reveal the flecks in groups
     // with consecutive impacts instead of fading in the whole pattern.
@@ -141,7 +155,7 @@ const pigments=/* glsl */ `
     float plume=rise*wing*(1.-smoothstep(spread*.34,spread,abs(h-line)));
     plume+=wake*(.45+.53*wing)*(1.-smoothstep(.88,1.43,h));
     float hit=smoothstep(.02,.23,reach-.69*mask.r+.24*fine.r);
-    fan+=plume*reach*(.17+hit*(mask.g+.66*mask.a+fine.g+mask.b)*1.82);
+    fan+=plume*reach*(.17+hit*(flecks+mask.b)*1.82);
     float bonnet=front*(.14+.43*wing+max(incoming.x,incoming.y)*.65);
     fan+=bonnet*(1.-smoothstep(.84,1.32,h));
     mist+=bonnet*.29;

@@ -16,7 +16,9 @@ The opening movie brings the selected car to the timing line before the countdow
 
 Turn on **Dynamic weather** with **W** or the left stick button before a time trial, Full Rally or Battle. The forecast shows the order of conditions for that route. Fronts follow race time, so pausing, a time penalty or a replay won't move a shower. Grip changes under each tyre. A line dries ahead of the surrounding road and the spring on Transalpina keeps flowing in dry weather. Before the next Full Rally stage you can change the forecast again. Fixed and dynamic times, ghosts and Battle results are separate. A rally with mixed settings compares only with the same sequence of conditions.
 
-Try the chase camera on Dobrogea to see pale dust settle on the boot and wheel arches. On Păltiniș, put two wheels through a muddy verge and look for the heavier splatter on that side. Wet asphalt leaves finer streaks. Rain loosens the dust, but some of it turns to paste and takes longer to rinse away. **J** washes the windscreen only. Recovering the car keeps the dirt. A new stage starts clean.
+Try the chase camera on Dobrogea to see pale dust settle on the boot and wheel arches. On Păltiniș, put two wheels through a muddy verge, then stop in the rain. Dust runs off first. Heavier mud softens and lifts more slowly. Shelter under the Bâlea gallery stops the rain reaching the car.
+
+On Transalpina, drive through the spring at 3.53 km to rinse the wheels, sills and lower doors. A deep splash washes more off the side that hits the water. Muddy water can coat it again. In Battle, clean spray from a rival helps clear the windscreen. **J** washes the windscreen only. Recovery preserves the remaining dirt and a new stage starts clean.
 
 With finish movies enabled, the director follows the finish or retirement with up to three highlights from your run. **Right** advances to the next shot. **Enter** skips to the result. Press **H** there to watch them again, even if you turned movies off.
 
@@ -186,7 +188,7 @@ For a visual check, open `/tools/drive.html` on the development server. Press 1�
 
 Register new cars in `src/cars/index.js`. Each needs a unique results ID, a dynamics profile, camera and lighting settings, and cockpit and exterior factories. The title, garage and chase view use the same exterior.
 
-`src/deposits.js` tracks dust, mud, silt, grit and moisture per wheel at 120 Hz. Spray from other Battle cars can also coat the nose. `src/cars/roadCoat.js` projects a shared texture in car coordinates and changes the colour, roughness and shine of the underlying material. The bonnet camera uses the same deposits. A torn-off part keeps its own snapshot. Replay seeks restore all four corners from the simulation.
+`src/deposits.js` tracks dust, mud, silt, grit, moisture and wash patterns per wheel at 120 Hz. Rain exposure, tyre load, standing water and submerged bodywork determine how much dirt washes off. `src/cars/roadCoat.js` uses the shared texture to expose clean paint along rain trails and around splashed arches. The bonnet camera uses the same deposits. A torn-off part keeps its own snapshot. Replay seeks restore all four corners from the simulation.
 
 The 1300 Break shares its engine recordings with the standard saloon. The open load bay adds a pair of broad resonances near 61 and 127 Hz and short stereo reflections to engine and road sounds. These are estimates based on the 3D cabin dimensions, informed by [vehicle interior cavity research](https://cdn.mediavalet.com/usva/roush/--HHbNQdD0uJED_AFqazIA/-ZCJLpegHEuv-aov-CXbbw/Original/CAEInteriorCavityModelVal.pdf), without acoustic measurements of a period Dacia. A loose tailgate admits wind and dampens the resonances. The rear suspension and latch motion trigger the trim rattle and closing sounds. The rain recording stays on a separate channel.
 

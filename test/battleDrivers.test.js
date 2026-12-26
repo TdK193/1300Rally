@@ -307,10 +307,13 @@ test('only a grounded car throws grit and water onto the following screen, from 
   assert.ok(nose[0]>nose[2]&&nose[2]>0)
   assert.equal(nose[1],0)
   assert.equal(lead.roadContacts.count,0)
+  const dusty=nose[0],screen=v.wiper.edge
   lead.gravel=0;lead.puddle=1
   for(const t of lead.tyres)t.wet=.92
   run(150)
   assert.equal(v.roadContacts.events.at(-1).kind,'mist')
+  assert.ok(v.wiper.edge<screen&&v.wiper.edge>0)
+  assert.ok(nose[0]<dusty)
   assert.ok(nose[1]>nose[3]&&nose[3]>0)
   assert.deepEqual(lead.film.deposits.nose,[0,0,0,0])
   for(const [i,e] of v.roadContacts.events.entries()){

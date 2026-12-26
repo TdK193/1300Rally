@@ -16,6 +16,7 @@ export function settleWreck(v,dt){
   v.impact=Math.max(0,v.impact-2.7*dt)
   v.condition.grinding=v.condition.tail.scrape=0
   v.wiper.step(dt,0,v.cover)
+  v.film.advance(v,dt,false)
   swingDoors(v,dt)
   if(v.carrier)moveCarrier(v,dt)
   if(v.sharedWorld)return
