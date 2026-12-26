@@ -1,7 +1,16 @@
 1300Rally sound effects
 
-Created with OpenAI Sound and edited for 1300Rally. All 73 cues in
-garage.wav come from the same production pass of 28 generated effects.
+Created with OpenAI Sound and edited for 1300Rally. The 100 cues in
+garage.wav come from 38 generated effects. A take of loose sheet metal
+supplies five separate impacts. Dirt landings also use gravel from the
+wheel recordings.
+Three short reactions come from an outdoor crowd take. The washer uses
+a small water pump layered with a switch click. A shortened version of
+the click supplies the photographers’ shutter.
+Two gravel takes supply the single stones and sprays against steel.
+Two foliage takes supply the woody slaps, twigs and leaf brushes.
+Puddle spray and mud against bodywork supply the wet impacts. The
+clay hits have a layer of fine water droplets from the puddle take.
 The cars, roads and weather are artistic interpretations. No sounds were
 sampled from the real vehicles or the named locations.
 

@@ -64,11 +64,21 @@ function innerSkin(lid,coat,warp){
   return panel
 }
 
-function innerWings(b,paint){
+function innerWings(b,paint,p){
   // The wheel tubs remain in place when the bonnet opens. Close them with
   // a formed shoulder, then add a second, deeper toe board at the scuttle.
-  b.box(paint,[0,.586,-.973],[1.221,.056,.61],.026)
+  // The toe board ends at the inner wings. Extending a flat sheet to
+  // the outer wings left a painted shelf across both wheel openings.
+  b.box(paint,[0,.586,-.973],[.79,.056,.61],.026)
   b.box(graphite,[0,.535,-.997],[.761,.029,.352],.015)
+  // The vertical turn from the toe board to the scuttle closes off the
+  // unlit footwell behind the brake servo. Widen it only above the wheel.
+  const cowl=[[.381,.587,-.958],[.394,.635,-.982],[.418,.695,-.99],
+    [.441,.742,-.991],[.514,.783,-.991],[.567,.815,-.994],[.599,.858,-1]]
+  b.grid(paint,36,cowl,(u,[w,y,z])=>{
+    const x=(u*2-1)*w
+    return [x,y,z-.011*smooth((.31-Math.abs(x))/.018)]
+  })
   for(const s of sides){
     const wall=[[.266,.244],[.304,.383],[.327,.51],[.352,.572],[.366,.635],
       [.394,.692],[.43,.753],[.495,.788],[.542,.81],[.563,.834],[.609,.867],[.655,.89]]
@@ -78,8 +88,11 @@ function innerWings(b,paint){
       const strip=Math.min(1,(y-.244)/.49)
       const relief=.089*(s===1?smooth((x-.398)/.06)*smooth((.594-x)/.077)*smooth((.168-Math.abs(z+1.619))/.065):0)
       const lift=.039*smooth((z+1.59)/.321)*smooth((-z-.94)/.22)*smooth((x-.331)/.136)
-      return [s*(x+.046*(1-rise)*strip),Math.min(h,mix(y,Math.max(.314,y-.149),strip*(1-rise))+lift-relief),
-        z+.038*smooth((-z-1.773)/.077)]
+      const a=x+.046*(1-rise)*strip,q=z+.038*smooth((-z-1.773)/.077)
+      // Refit the pickup shoulder over the taller wheels. Account for
+      // the shift of the bulkhead before wingDatum is applied below.
+      const arch=p?.pickup?(p.archHeight(q-.1175)-.002+.036*smooth((a-.426)/.1))*smooth((a-.365)/.063):0
+      return [s*a,Math.min(h,Math.max(arch,mix(y,Math.max(.314,y-.149),strip*(1-rise))+lift-relief)),q]
     })
     for(const z of [-1.723,-1.476,-1.135]){
       b.box(paint,[s*.346,.532,z],[.029,.225,.043],.012,[0,0,-s*.162])
@@ -94,7 +107,7 @@ function innerWings(b,paint){
     for(let i=0;i<6;i++)b.bolt([s*(deckSeam(-1.811+i*.141)-.013),edge(-1.811+i*.141)[1]-.021,-1.811+i*.141],.006)
     // Strut cup above the actual front spring bearing.
     const x=s*.443,z=-1.2205
-    b.cyl(paint,[x,.698,z],.086,.241,'y',26,.108)
+    b.cyl(paint,[x,.785,z],.086,.067,'y',26,.108)
     b.ring(paint,[x,.816,z],.085,.009)
     b.sleeve(iron,x,z,.815,.828,.074,24)
     b.sleeve(rubber,x,z,.828,.851,.048,26)
@@ -292,7 +305,7 @@ export function fitEngine(shell,lid,entry,warp){
       .translate(0,-pivot,.075-z).rotateX(tilt).translate(0,pivot,z))
     rearCompartment(b,p,paint)
   }else{
-    innerWings(b,paint)
+    innerWings(b,paint,p)
     cooling(b)
     electrics(b,entry?.works,entry?.raid)
     hydraulics(b,entry?.works)
@@ -300,20 +313,24 @@ export function fitEngine(shell,lid,entry,warp){
   }
   const fixed=b.finish(behind?((x,y,z)=>bodyAO(x,y,-z)):bodyAO,1)
   plates(fixed,entry)
-  const parts=[inner]
+  const parts=[]
   fixed.traverse(o=>{if(o.isMesh)parts.push(o)})
   const motor=assembleMotor(entry)
   const home=motor.root.position.z,axle=behind?1:0
   // Accessory castings sit directly behind the radiator. Its brackets
   // collapse with the nose while the main block moves on the mounts.
-  const fold=pressParts(parts)
+  // The tub liner buckles with the wing. Its matching inner pressing and
+  // the equipment fixed to it must share that fold, unlike the motor.
+  const fold=pressParts(parts,1,entry||{})
+  const lidFold=pressParts([inner],1,entry||{})
   const accessories=pressParts([motor.assembly],.78)
   fixed.add(motor.root)
   shell.add(fixed)
-  return (view,open)=>{
+  const update=(view,open)=>{
     fixed.visible=inner.visible=open>.001||!!view.underside
     if(fixed.visible){
       fold(view.condition)
+      lidFold(view.condition)
       accessories(view.condition)
       motor.run(view)
       const pushed=(behind?view.condition?.boot:view.condition?.grille)||0
@@ -325,4 +342,6 @@ export function fitEngine(shell,lid,entry,warp){
       motor.root.rotation.y=(behind?-.048:.048)*pushed*((view.condition?.corners[axle].mount||0)-(view.condition?.corners[2+axle].mount||0))
     }
   }
+  update.fixed=fixed
+  return update
 }

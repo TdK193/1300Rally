@@ -2,6 +2,7 @@ import {copyDebris,copyBox} from './debris.js'
 import {copyExcursion} from './excursion.js'
 import {copyCondition} from './damage.js'
 import {stepSize} from './physics.js'
+import {coast} from './runOut.js'
 import {MomentLog} from './moments.js'
 import {clamp} from './stages.js'
 
@@ -12,12 +13,16 @@ export const ticksPerSecond=Math.round(1/stepSize)
 const span=ticksPerSecond*2
 const landmark=8
 const snapshot=o=>Object.assign(Object.create(Object.getPrototypeOf(o)),o)
-export function forkVehicle(v){
+export function forkVehicle(v,world=null){
   const copy=snapshot(v)
+  if(v.climate?.plan)copy.climate={...v.climate}
   copy.spec={...v.spec}
   copy.condition=copyCondition(v.condition)
-  copy.audience=v.audience?.map(a=>({...a}))
-  copy.debris=copyDebris(v.debris)
+  // When forking a pack, reuse the first independent fork's spectators
+  // and loose props. Never borrow mutable objects from the live field.
+  copy.audience=world?.audience&&world.audience!==v.audience?world.audience:v.audience?.map(a=>({...a}))
+  copy.debris=world?.debris&&world.debris!==v.debris?world.debris:copyDebris(v.debris)
+  copy.history=world?.history&&world.history!==v.history?world.history:v.history.fork()
   copy.carrier=v.carrier?{...v.carrier,body:v.carrier.body?copyBox(v.carrier.body):null}:null
   copy.field=v.field?{...v.field}:null
   copy.excursion=copyExcursion(v.excursion)
@@ -25,9 +30,11 @@ export function forkVehicle(v){
   copy.ride={...v.ride}
   copy.wiper=snapshot(v.wiper)
   copy.film=snapshot(v.film)
+  copy.film.deposits=v.film.deposits.fork()
   copy.film.arch=v.film.arch.slice()
   copy.film.water=v.film.water.slice()
   copy.film.surges=v.film.surges.slice()
+  copy.roadContacts=v.roadContacts.fork()
   // Contact is a reference into the immutable list of holes. Retain its
   // identity across a seek so a wheel cannot hit the same lip twice.
   copy.tyres=v.tyres.map(t=>({...t,bed:{...t.bed},cut:{...t.cut},trail:t.trail?.slice()}))
@@ -51,6 +58,31 @@ function before(list,tick){
     else lo=mid
   }
   return lo
+}
+
+export {before as checkpointIndex,same as sameControls}
+export function replayReader(tape){
+  return tape.reader?.()??new TapeReader(tape)
+}
+
+export function sampleLine(trace,tick){
+  if(!trace.length)return null
+  const n=before(trace,tick),a=trace[n],b=trace[n+1]
+  if(!b||a.penalty!==b.penalty)return a
+  const f=clamp((tick-a.tick)/(b.tick-a.tick),0,1)
+  const value=k=>a[k]+(b[k]-a[k])*f
+  const angle=b.yaw-a.yaw
+  const pose={s:value('s'),offset:value('offset'),u:value('u'),v:value('v'),penalty:a.penalty,
+    yaw:a.yaw+Math.atan2(Math.sin(angle),Math.cos(angle))*f,tick}
+  if(a.field&&b.field){
+    const field=pose.field={}
+    for(const k of ['x','y','z','slope','bank'])field[k]=a.field[k]+(b.field[k]-a.field[k])*f
+  }else if(a.field||b.field)pose.field=a.field??b.field
+  return pose
+}
+
+export function activeMoment(moments,tick){
+  return moments.findLastIndex(m=>tick>=m.tick-.3*ticksPerSecond&&tick<m.tick+1.4*ticksPerSecond)
 }
 
 export class RallyTape{
@@ -89,7 +121,7 @@ export class RallyTape{
     if(v.finished||v.retired)return
     let block=this.chapters.at(-1)
     if(!block||this.tick-block.tick>=span||block.state.lights!==v.lights||
-        block.state.wiper.mode!==v.wiper.mode||block.state.penalty!==v.penalty){
+        block.state.wiper.mode!==v.wiper.mode||block.state.wiper.washes!==v.wiper.washes||block.state.penalty!==v.penalty){
       this.mark(v)
       block=this.chapters.at(-1)
     }
@@ -110,14 +142,25 @@ export class RallyTape{
     else if(this.tick%landmark===0||v.finished)this.trace.push(pose(v,this.tick))
   }
   sample(tick){
-    if(!this.trace.length)return null
-    const n=before(this.trace,tick),a=this.trace[n],b=this.trace[n+1]
-    if(!b||a.penalty!==b.penalty)return a
-    const f=clamp((tick-a.tick)/(b.tick-a.tick),0,1)
-    const value=k=>a[k]+(b[k]-a[k])*f
-    const angle=b.yaw-a.yaw
-    return {s:value('s'),offset:value('offset'),u:value('u'),v:value('v'),penalty:a.penalty,
-      yaw:a.yaw+Math.atan2(Math.sin(angle),Math.cos(angle))*f,tick}
+    return sampleLine(this.trace,tick)
+  }
+  // Give the director and clip encoder a few seconds of run-out while
+  // leaving the player's clock, checkpoints and personal line intact.
+  reel(car){
+    if(!car.finished&&!car.retired)return this
+    const end=this.tick,stop=end+Math.round(3.35*ticksPerSecond)
+    const chapters=this.chapters.filter(b=>b.tick<end)
+    chapters.push({tick:end,state:forkVehicle(car),coast:true})
+    const trace=this.trace.filter(p=>p.tick<end)
+    const reel={start:this.start,tick:stop,resultTick:end,retired:car.retired,chapters,trace,
+      available:(stop-this.start)*stepSize,cuts:this.cuts,moments:this.moments,sample:this.sample}
+    const reader=new TapeReader(reel)
+    for(let i=end;i<stop;i+=landmark)trace.push(pose(reader.atTick(i),i))
+    trace.push(pose(reader.atTick(stop),stop))
+    // Skipping a movie or returning from a replay can hold the settled
+    // frame immediately without running the wreck through the solver again.
+    chapters.push({tick:stop,state:reader.vehicle,inputs:[]})
+    return reel
   }
 }
 
@@ -136,6 +179,14 @@ export class TapeReader{
       this.tick=block.tick
       this.vehicle=forkVehicle(block.state)
       this.index=0
+      this.previousYaw=this.vehicle.yaw
+    }
+    if(block.coast){
+      while(this.tick<tick){
+        this.previousYaw=coast(this.vehicle,stepSize,(this.tick-block.tick)/ticksPerSecond,this.previousYaw)
+        this.tick++
+      }
+      return this.vehicle
     }
     const events=block.inputs
     while(this.tick<tick){

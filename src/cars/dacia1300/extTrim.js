@@ -60,7 +60,7 @@ function front(b,m,lid,beam) {
   const grille=(u,v,d)=>[(.5-u)*(1.396+.035*v),.532+.213*v,-2.001-d]
   inset(b,m.grille,grille,.069,.489,22)
   b.line(m.rubber,outline(grille,.069,.489,-.003,9,23),.012,8,145,true)
-  const bevel=outline((u,v)=>[u,v],.069,.489,0,9,27)
+  const bevel=outline((u,v)=>[u,v],.069,.489,0,b.compact?5:9,b.compact?6:27)
   bevel.push(bevel[0])
   // One continuous brushed channel. Its ends are wider where the
   // surround turns around each light and returns to the front wing.

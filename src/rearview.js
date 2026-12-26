@@ -1,4 +1,6 @@
 import * as T from 'three'
+import {FogLens} from './optics.js'
+import {Mist} from './mist.js'
 
 // Each mirror has its own optical centre and field of view. Reflection in
 // the horizontal axis happens in the UVs on the two pieces of glass.
@@ -27,10 +29,24 @@ class Reflection {
     this.ray.setFromEuler(this.angles.set(-down,Math.PI-out,0))
     c.quaternion.multiply(this.ray)
   }
-  render(renderer,scene){
+  render(renderer,scene,air){
+    if(air){
+      // Share the density texture, never the main camera's framebuffer.
+      // Each mirror keeps its own small targets so alternating the feeds
+      // doesn't make the GPU reallocate attachments on every exposure.
+      const {sun,climate,lamps,field}=air
+      this.lens??=new FogLens(renderer,new Mist(this.target.texture.type===T.HalfFloatType,field))
+      this.lens.draw(renderer,scene,this.eye,sun,climate,lamps,2,null,this.target)
+      return
+    }
     renderer.setRenderTarget(this.target)
     renderer.clear()
     renderer.render(scene,this.eye)
+  }
+  dispose(){
+    this.lens?.mist.dispose()
+    this.lens?.dispose()
+    this.target.dispose()
   }
 }
 
@@ -47,7 +63,7 @@ export class DrivingMirrors{
     const phase=frame%period
     return phase===0?1:phase===Math.floor(period/2)?2:0
   }
-  capture(r,scene,world,ext,pass,far){
+  capture(r,scene,world,ext,pass,far,air){
     const {root,mirrors}=ext
     if(!pass||!mirrors)return
     const {frame,centre,door}=mirrors
@@ -61,11 +77,11 @@ export class DrivingMirrors{
       frame.updateWorldMatrix(true,false)
       if(pass&1){
         this.centre.aim(frame,centre,far)
-        this.centre.render(r,scene)
+        this.centre.render(r,scene,air)
       }
       if(pass&2){
         this.door.aim(frame,door,far)
-        this.door.render(r,scene)
+        this.door.render(r,scene,air)
       }
     }finally{
       world.rearView(false)
@@ -75,7 +91,7 @@ export class DrivingMirrors{
     }
   }
   dispose(){
-    this.centre.target.dispose()
-    this.door.target.dispose()
+    this.centre.dispose()
+    this.door.dispose()
   }
 }

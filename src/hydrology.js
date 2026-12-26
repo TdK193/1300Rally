@@ -1,11 +1,11 @@
-import {bedSample,roadWater,smooth} from './surface.js'
+import {bedSample,roadWater,roadWetness,ridgeRunoff,springRunoff,smooth} from './surface.js'
 import {clamp,mix} from './stages.js'
 import {noise} from './noise.js'
 import {liaisonLength} from './liaison.js'
 
 // One continuous survey in road metres for the contact patches and the GPU.
 // Store 256 m strips side by side, duplicating the last row of each strip.
-// A full-length stage fits in a single R8 texture on a WebGL2 device.
+// One R8 texture, or RG8 where local drying adds a thin film channel.
 const samples=4,span=256,steps=span*samples,columns=49
 const zero=.35,unit=.002
 const maps=new WeakMap()
@@ -14,6 +14,29 @@ const maps=new WeakMap()
 // Each entry gives station, centre, longitudinal and transverse radii,
 // skew (metres downhill per metre across), and the peak water level.
 const runoff={
+  transalpina:[
+    [74,.72,6.83,1.59,-1.27,.738],[169,-1.14,5.6,1.77,.91,.753],
+    [264,-1.63,4.32,1.48,-.77,.742],[371,.14,7.6,2.77,-1.2,.791],
+    [453,1.29,5.38,1.76,-.88,.749],[574,-1.36,8.25,1.72,.23,.747],
+    [606,.53,5.77,3.04,-1.42,.799],[740,-.39,4.28,1.8,-1.58,.74],
+    [827,.81,4.79,1.42,-.49,.738],[971,-1.79,7.9,1.7,-.93,.74],
+    [1116,-.41,6.54,2.84,-1.06,.784],[1361,-.72,6.3,1.3,-1.75,.734],
+    [1488,.96,4.83,1.95,-.47,.751],[1628,-1.45,5.41,1.63,-1.42,.741],
+    [1808,-.52,5.82,2.8,-1.63,.786],[2004,1.72,7.16,1.21,.49,.729],
+    [2126,.97,5.45,1.71,-.56,.731],[2305,-.88,5.4,1.53,-.42,.748],
+    [2400,.25,6.14,2.65,-1.16,.779],[2513,-1.01,4.7,1.71,.89,.741],
+    [2711,-.83,6.89,1.71,-.78,.754],...ridgeRunoff
+  ],
+  brasov:[
+    [61,-2.16,7.2,1.52,.47,.763],[136,1.41,6.6,2.13,-1.16,.728],
+    [199,3.54,8.52,2.1,-.28,.732],[294,-2.73,5.17,2.4,.74,.772],
+    [373,3.23,7.84,1.71,.69,.718],[429,-2.1,5.72,2.11,-.83,.784],
+    [501,-3.48,7.8,1.78,-1.33,.761],[593,1.97,6.69,2.2,-.53,.729],
+    [658,-1.12,8.74,2.46,.57,.795],[735,2.98,7.2,2.32,-1.2,.756],
+    [834,-1.99,5.74,1.71,.83,.745],[918,3.17,5.26,1.65,-.69,.784],
+    [976,-.48,6.67,1.78,1.15,.732],[1051,-2.59,6.07,2.01,-.54,.764],
+    [1109,3.44,6.57,1.92,.98,.732]
+  ],
   balea:[
     [59,.96,6.1,1.58,-.83,.746],[111,-1.34,4.2,1.37,.78,.725],
     [149,-.13,5.9,1.68,-1.11,.763],[208,.84,8.2,1.32,-.52,.762],
@@ -47,16 +70,17 @@ const runoff={
 // actual extent and level in the same survey used by the tyres and shaders.
 // Patches in a wheel rut and shallow sheen elsewhere need no special call.
 const calls={
+  transalpina:[371,606,1116,1808,2400,2860,3526],
   balea:[149,762,1068,2259,2660,3038],
   santa:[174,955,1055,1611,2154,2712,3196]
 }
-export function waterCall(track,note,wetness){
-  if(!(wetness>.55)||!calls[track.id])return null
+export function waterCall(track,note,wetness,climate){
+  if(!calls[track.id]||!(wetness>.55)&&!(track.id==='transalpina'&&climate?.dynamic))return null
   for(const s of calls[track.id]){
     if(s>=note.s+note.len)continue
     const sheet=runoff[track.id].find(entry=>entry[0]===s)
     // The lip can be wet even if the flow peaks just before turn-in.
-    if(sheet&&s+sheet[2]>=note.s&&roadWater(sheet[5],wetness)>.55)return sheet
+    if(sheet&&s+sheet[2]>=note.s&&roadWater(sheet[5],sampleFilm(track,s,sheet[1],wetness,climate))>.55)return sheet
   }
   return null
 }
@@ -64,15 +88,17 @@ export function waterCall(track,note,wetness){
 function bake(track){
   const half=track.width*.5,gravel=track.surface==='gravel'
   const strips=Math.ceil((track.length+2*liaisonLength)/span)
-  const width=columns*strips,height=steps+1,bytes=new Uint8Array(width*height)
+  const channels=track.id==='transalpina'?2:1
+  const width=columns*strips,height=steps+1,bytes=new Uint8Array(width*height*channels)
   const sheets=runoff[track.id]||[],bed={}
   for(let strip=0;strip<strips;strip++)for(let row=0;row<=steps;row++){
     const s=span*strip+row/samples-liaisonLength
     const sheet=sheets.find(a=>Math.abs(a[0]-s)<a[2]+a[3]*Math.abs(a[4]))
     for(let i=0;i<columns;i++){
       const d=(i/(columns-1)*2-1)*half
-      const surface=bedSample(s,d,half,gravel,bed)
-      const broken=noise(d*3.1+s*.17,s*1.83)-.5
+      const surface=bedSample(s,d,half,gravel,bed,track)
+      const u=track.circuit&&s===track.length?0:s
+      const broken=noise(d*3.1+u*.17,u*1.83)-.5
       let level=surface.level+(gravel?.007:.044)+.043*broken
       if(sheet){
         const cross=d-sheet[1]
@@ -81,27 +107,54 @@ function bake(track){
         const runoff=sheet[5]-.25*radius+.15*(surface.level-.51)+.047*broken
         level=Math.max(level,runoff)
       }
-      bytes[strip*columns+i+row*width]=clamp(Math.round((level-zero)/unit),0,255)
+      const offset=(strip*columns+i+row*width)*channels
+      bytes[offset]=clamp(Math.round((level-zero)/unit),0,255)
+      if(channels===2)bytes[offset+1]=Math.round(255*roadWetness(track,s,d,1))
     }
   }
-  return {bytes,width,height,half,strips}
+  return {bytes,width,height,half,strips,channels}
 }
 
 export function waterSurvey(track){
+  // Movie timing limits change at the control. The original survey
+  // already covers both liaisons, including the last tyre beyond the line.
+  track=track.measuredRoad??track
   if(!maps.has(track))maps.set(track,bake(track))
   return maps.get(track)
 }
 
-// Same linear interpolation and half-texel offset as pondLevel() in GLSL.
-export function readSurvey(field,s,d){
+// Same linear interpolation and half-texel offset as roadSurvey() in GLSL.
+export function readSurvey(field,s,d,channel=0){
   const y=clamp(s+liaisonLength,0,field.strips*span)*samples
   const strip=Math.min(Math.floor(y/steps),field.strips-1)
   const row=Math.min(Math.floor(y)-strip*steps,steps-1)
   const x=clamp(.5+.5*d/field.half,0,1)*(columns-1)
   const col=Math.min(Math.floor(x),columns-2)
-  const {bytes,width}=field
-  const i=row*width+strip*columns+col
-  return zero+unit*mix(mix(bytes[i],bytes[i+1],x-col),mix(bytes[i+width],bytes[i+width+1],x-col),y-strip*steps-row)
+  const {bytes,width,channels}=field
+  const i=(row*width+strip*columns+col)*channels+channel,j=i+width*channels
+  const value=mix(mix(bytes[i],bytes[i+channels],x-col),mix(bytes[j],bytes[j+channels],x-col),y-strip*steps-row)
+  return channel===1?value/255:zero+unit*value
+}
+
+// On the exposed ridge the surface dries in patches. Use the actual G
+// channel the driver sees, with the same filtering at a wet/dry boundary.
+export function sampleFilm(track,s,d,wet,climate){
+  const ridge=track.id==='transalpina'&&track.points
+  const exposure=ridge?readSurvey(waterSurvey(track),s,d,1):1
+  let value=ridge?wet*exposure:roadWetness(track,s,d,wet)
+  if(!climate?.dynamic)return value
+  if(track.id==='transalpina')value=mix(value,wet,climate.ridgeSoak)
+  const bend=track.circuit?Math.PI*2*Math.round(track.length/163)/track.length:.0385
+  const line=Math.abs(d-1.09*Math.sin(s*bend)-.39*Math.sin(3*s*bend))
+  const path=1-smooth(.11,.54,Math.abs(line-.72))
+  value*=1-climate.drying*(.28+.72*path)
+  // The spring is fed from the cut above the road, even between fronts.
+  // Retain the surveyed diagonal channel and feather its damp apron.
+  if(ridge&&Math.abs(s-springRunoff[0])<15){
+    const fall=s-springRunoff[0]-(d-springRunoff[1])*springRunoff[4]
+    value=Math.max(value,.83*exposure*(1-smooth(2,5.6,Math.abs(fall))))
+  }
+  return value
 }
 
 export function sampleWater(track,s,d,wet,shoulder,t){
@@ -118,11 +171,12 @@ export function sampleWater(track,s,d,wet,shoulder,t){
 
 export const pondGLSL=/* glsl */ `
   uniform highp sampler2D ponds;
-  float pondLevel(vec2 ground,float halfWidth){
+  vec2 roadSurvey(vec2 ground,float halfWidth){
     float y=(ground.y+${liaisonLength}.)*${samples}.;
     float strip=floor(y/${steps}.);
     float x=clamp(.5+.5*ground.x/halfWidth,0.,1.)*${columns-1}.;
     vec2 uv=vec2(strip*${columns}.+x,y-strip*${steps}.)+.5;
-    return ${zero}+${255*unit}*textureLod(ponds,uv/vec2(textureSize(ponds,0)),0.).r;
+    vec2 sampleRG=textureLod(ponds,uv/vec2(textureSize(ponds,0)),0.).rg;
+    return vec2(${zero}+${255*unit}*sampleRG.r,sampleRG.g);
   }
 `

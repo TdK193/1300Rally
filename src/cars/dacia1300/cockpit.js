@@ -1,6 +1,9 @@
 import {competitionCabin} from '../raid/cabin.js'
 import {forwardView} from '../coachworks/forwardView.js'
+import {shellFor} from '../coachworks/profiles.js'
+import {bonnetCoat} from '../roadCoat.js'
 import {driverStation} from '../coachworks/dashboard.js'
+import {parts} from '../../battle/breakage.js'
 import {liftBonnet} from './attachments.js'
 import {bonnetDamage} from './deformation.js'
 import {fracturedPane} from './windscreenDamage.js'
@@ -15,6 +18,49 @@ import { exposure } from './exposure.js'
 import { rainOnGlass } from './beads.js'
 import { perch, rollingMotion } from '../../drivingViews.js'
 import { driver } from './driver.js'
+import { cabinDoors } from '../doors/cabin.js'
+
+// The near pass hides the exterior to avoid a second windscreen. When the
+// bonnet leaves, project the live engine (or 1100's spare wheel) instead.
+// Share the dented buffers and the motor's moving mounts with the exterior.
+function engineView(cabin,hood,family){
+  const bay=group(family?hood:cabin)
+  bay.name='View into front compartment'
+  if(!family){
+    const stretch=1.61/1.153
+    bay.position.set(.34,-1.132,-1.02+.833*stretch)
+    bay.scale.z=stretch
+  }
+  let exterior
+  const links=[]
+  function project(source,parent){
+    const target=source.isMesh?new THREE.Mesh(source.geometry,source.material):new THREE.Group()
+    target.name=source.name
+    parent.add(target)
+    links.push([source,target])
+    for(const child of source.children)project(child,target)
+  }
+  return {
+    bind(external){
+      exterior=external
+      links.length=0
+      bay.clear()
+    },
+    update(c){
+      const open=!!(c?.missing&parts.bonnet)
+      if(!family)hood.visible=!open
+      bay.visible=open
+      if(!open)return
+      if(!links.length&&exterior?.frontBay)project(exterior.frontBay,bay)
+      for(const [source,target] of links){
+        target.position.copy(source.position)
+        target.quaternion.copy(source.quaternion)
+        target.scale.copy(source.scale)
+        target.visible=source.visible
+      }
+    }
+  }
+}
 
 /** Dedicated near-field pass with a matching road-view projection. */
 export function createCockpit(entry) {
@@ -29,21 +75,27 @@ export function createCockpit(entry) {
   const family=entry?.family,raid=!!entry?.raid
   const {rail:mount,origin}=perch(family)
   if(!family)dashboard(fixed, m)
-  const shifter=lowerCabin(fixed,m,cabin,family,raid)
-  const hood=group(cabin)
-  glassAndTrim(fixed,m,entry,hood)
+  const doors=cabinDoors(cabin,fixed,m,family)
+  const shifter=lowerCabin(fixed,m,cabin,family,raid,doors)
+  const hood=group(cabin),wings=entry?.battle&&!family?group(cabin):null
+  const screenFilm=glassAndTrim(fixed,m,entry,hood,wings,doors)
   if(!family)batch(hood)
+  if(wings)batch(wings)
+  const creaseWings=wings?bonnetDamage(wings):null
   const {wheel,swing} = steering(cabin, fixed, m,family,raid)
   const instruments = family?driverStation(fixed,cabin,m,family,raid):makeInstruments(fixed, cabin, m, column, -.252, -.769, -.285,entry?.works,entry?.gordini)
   const { mirror, outside, setMirror, updateMirror } = rearview(cabin, m, family)
+  doors.mount(outside)
   const rallyEquipment=raid?competitionCabin(fixed,cabin,m):null
   batch(fixed)
   const dents=family?forwardView(hood,m,entry):bonnetDamage(hood),glass=fracturedPane(cabin)
+  const bay=engineView(cabin,hood,family)
   const sweepScreen=wiperAssembly(cabin,pane)
   const beads=rainOnGlass(cabin)
   const pose=driver(cabin,wheel,m)
 
   const lightCabin=exposure(scene,cabin,origin)
+  const dirt=bonnetCoat(m.bonnetColours,entry,shellFor(entry))
 
   let mounted=false
   function resize(aspect,shoulder=mounted) {
@@ -92,15 +144,20 @@ export function createCockpit(entry) {
     pose(view,shifter(view))
     swing(rainClock,forward,lateral,shakeSpeed)
     dents(view.condition)
+    creaseWings?.(view.condition)
+    bay.update(view.condition)
     if(!family)liftBonnet(hood,view.condition)
     glass(view.condition)
     sweepScreen(sweep)
-    beads(rain,rainClock,sweep,speed,lateral,background,cover)
+    screenFilm(view)
+    dirt(view.film)
+    beads(rain,rainClock,sweep,speed,lateral,background,cover,view.screen?.washAt)
     updateMirror(view)
+    doors.update(view.condition)
     rallyEquipment?.(view)
     instruments(time, Math.abs(speed), rpm, throttle, roll, odometer, lights, handbrake, view.litres, view.condition,view.fourWheelDrive)
   }
   resize(camera.aspect)
   update()
-  return { scene, camera, update, resize, setMirror, lightCabin, mirror, outside }
+  return { scene, camera, update, resize, setMirror, lightCabin, mirror, outside,bindExterior:bay.bind }
 }

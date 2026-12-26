@@ -1,23 +1,33 @@
 import {raidBed} from '../raid/load.js'
+import {inset} from '../../hubs.js'
+import {parts} from '../../battle/breakage.js'
+import {armour,luggageKit} from '../battle/kit.js'
+import {raceGlass} from '../battle/glass.js'
+import {battleRim} from '../battle/wheels.js'
+import {detachable} from '../battle/loose.js'
+import {prepareSun} from '../shadowMesh.js'
+import {coatShader} from '../roadCoat.js'
 import {gravelWheel} from '../raid/wheels.js'
 import {shellFor} from '../coachworks/profiles.js'
 import {sheet as bodyPanels,glazing} from '../coachworks/sheet.js'
-import {shapeEnds,rims} from '../coachworks/hardware.js'
+import {rims} from '../coachworks/hardware.js'
 import {passengerCell} from '../coachworks/cell.js'
 import {fittingsFor} from '../coachworks/trim.js'
 import {luggageCarrier} from './breakRack.js'
 import {fitCargo} from './breakCargo.js'
 import {fittings} from './attachments.js'
 import {fracturedPane} from './windscreenDamage.js'
-import {crumple} from './deformation.js'
+import {crumple,fractureDamage} from './deformation.js'
 import {mountMirrors} from './mirrorMount.js'
 import {rearTrim} from './rearTrim.js'
 import {fitEngine} from './engineBay.js'
+import {fitExhaust} from '../exhaust.js'
+import {prepareDoors} from '../doors/index.js'
 import {articulate} from './axles.js'
 import {runningFloor} from './underbody.js'
 import {competitionWheel} from './r100.js'
-import {breakHinge,breakSweep} from './breakProfile.js'
-import {tailSweep} from './rear.js'
+import {breakHinge} from './breakProfile.js'
+import {panelWarp} from './panelWarp.js'
 import * as THREE from 'three'
 import { batch, pi, tau, clamp, seq, mix } from './extSurface.js'
 import { paint } from './extPaint.js'
@@ -67,7 +77,7 @@ function originalWheel(b,m,lathe){
   b.cyl(m.steel,[.092,.089,.111],.0048,.009,'x',9)
 }
 
-function wheel(m) {
+function wheel(m,entry) {
   const b=batch(m.raid?'15-inch gravel wheel':m.works?'13-inch competition wheel':m.classic?'13-inch saloon wheel':'13-inch rally wheel')
   // Sections are measured from the wheel centre in (outward, radius).
   function lathe(mat,section,segments=40) {
@@ -98,8 +108,9 @@ function wheel(m) {
         [.014,.023,.019],0,[t,0,x*7.7,'XYZ'])
     }
   }
-  if(!m.raid)b.cyl(m.steel,[0,0,0],.166,.097,'x',40)
-  if(m.raid)gravelWheel(b,m,lathe)
+  if(!m.raid&&!m.battle)b.cyl(m.steel,[0,0,0],.166,.097,'x',40)
+  if(m.battle)battleRim(b,m,entry,false)
+  else if(m.raid)gravelWheel(b,m,lathe)
   else if(m.family)rims(b,m,lathe)
   else if(m.works)competitionWheel(b,m,lathe)
   else if(m.classic)originalWheel(b,m,lathe)
@@ -124,6 +135,16 @@ function wheel(m) {
   }
   const wheel=b.finish()
   for (const mesh of wheel.children) {
+    // Both sides are visible on the Raid's upright spares and after a
+    // wheel comes off. Reverse only complete inner sidewall triangles in
+    // the unindexed batch so the band under the tread stays continuous.
+    if(mesh.material===m.tire){
+      const {position,uv}=mesh.geometry.attributes
+      for(let i=0;i<position.count;i+=3){
+        if(Math.max(position.getX(i),position.getX(i+1),position.getX(i+2))>0)continue
+        for(let k=i;k<i+3;k++)uv.setX(k,1-uv.getX(k))
+      }
+    }
     // The occlusion from the fender and the ground stays in place even
     // when the wheel rotates. Evaluate the distance from the axle in world space.
     mesh.material=mesh.material.clone()
@@ -150,9 +171,11 @@ export function createExterior(entry) {
   root.name=model+' • '+(entry?.number||'17')
   const m=paint(entry), bodyBatch=batch((entry?.model||'Dacia 1300')+' coachwork',shape?.064:0)
   const radius=shape?.radius||tireRadius,span=shape?.track||track,halfBase=shape?.axle||axle
-  const setFinish=finishKit(m)
+  const setFinish=finishKit(m,entry,halfBase)
+  if(m.battle)raceGlass(m.windows,entry)
   const skin=batch('Bonnet skin'),trunk=batch(shape?.pickup?'Papuc tailgate':shape?.eleven?'Engine cover':m.estate?'Break tailgate':'Boot lid')
   const front=batch('Front bumper assembly',shape?.072:0),rear=batch('Rear bumper assembly',shape?.072:0)
+  const doors=prepareDoors(bodyBatch,m,shape)
   const profile=shape||buildBody(bodyBatch,m,skin,trunk)
   const carrier=m.rack?luggageCarrier(bodyBatch,m,profile,root):null
   if(shape){
@@ -162,38 +185,20 @@ export function createExterior(entry) {
     passengerCell(bodyBatch,m,shape)
   }else buildTrim(bodyBatch,m,skin,front,rear,trunk)
   const shell=bodyBatch.finish(),lid=skin.finish(),fore=front.finish(),aft=rear.finish()
-  // The bonnet and the grille wrap around the front corners. Below the
-  // bumper both valances turn back toward the wheels. Warp the matching
-  // trim along the same sections, transforming normals by the inverse slope.
-  const warp=mesh=>{
-    if(shape)return shapeEnds(mesh,shape)
-    if(!mesh.geometry)return
-    const {position:p,normal:n}=mesh.geometry.attributes
-    for(let i=0;i<p.count;i++){
-      const z=p.getZ(i)
-      if(Math.abs(z)<1.61)continue
-      const x=p.getX(i),y=p.getY(i),f=z<0
-      const u=clamp((Math.abs(z)-1.61)/.36),w=u*u*(3-2*u)
-      const dz=f? .072*x*x+.1*(.64-y)+.085*Math.max(0,.429-y)
-        : m.estate?breakSweep(x,y):tailSweep(x,y)
-      const dx=(f?.144:m.estate?-.092:-.11)*x*w
-      const dy=w*(f?-.1-(y<.429?.085:0):m.estate?(y<.79?.057:0)+(y<.405?.23:0):.137+(y<.408?.27:0))
-      const nz=n.getZ(i)/(1+Math.sign(z)*dz*(6*u*(1-u)/.36))
-      n.setXYZ(i,n.getX(i)-dx*nz,n.getY(i)-dy*nz,nz)
-      p.setZ(i,z+w*dz)
-    }
-    mesh.geometry.normalizeNormals()
-  }
+  const warp=panelWarp(shape,m.estate)
   const boot=trunk.finish()
   const sheet=[shell,lid,fore,aft,boot]
-  for(const surface of sheet)surface.traverse(warp)
+  const reveals=doors.finish()
+  for(const surface of [...sheet,...reveals])surface.traverse(warp)
   const metalwork=sheet.flatMap(g=>g.children)
-  const rim=wheel(m),wheels=[]
+  const rim=wheel(m,entry),wheels=[]
   const cargoFrame=m.raid?raidBed(m,entry,rim):null
   if(cargoFrame)shell.add(cargoFrame)
   const floor=runningFloor(entry)
-  const dents=crumple([...metalwork,...(cargoFrame?.children||[]),floor],m)
+  // Hidden door jambs deform with the shell but never enter the timing ghost.
+  const dents=crumple([...metalwork,...reveals.flatMap(g=>g.children),...(cargoFrame?.children||[]),floor],m)
   const mirrors=mountMirrors(shell,m,profile)
+  doors.mount(shell,mirrors)
   mirrors.update()
   const latch=new THREE.Group()
   latch.name=m.estate?'Tailgate hinges':'Boot hinges'
@@ -209,6 +214,8 @@ export function createExterior(entry) {
   else pivot.position.set(0,.776,-1.964)
   lid.position.copy(pivot.position).negate()
   pivot.add(lid);shell.add(pivot)
+  const kit=entry?.battle?armour(entry,shape,m,shell,fore,aft,lid,boot):luggageKit(entry,shape,m,shell)
+  const exhaust=fitExhaust(shell,entry,{floor})
   // Measure the assembled body, with its own mirrors and bumper overhang.
   // Leave room for suspension travel, body roll and depth reconstruction.
   const {min,max}=new THREE.Box3().setFromObject(shell)
@@ -221,8 +228,8 @@ export function createExterior(entry) {
     if(shape.eleven)rig.scale.x=.935
     shell.add(rig)
   }
-  const placeCrew=fitCrew(rig,m.raid),pane=shape?.windscreen||windscreen
-  const glass=fracturedPane(shell,(u,t)=>pane(-1,u,t,.0035))
+  const placeCrew=fitCrew(rig,m.raid,shape),pane=shape?.windscreen||windscreen
+  const glass=fractureDamage(shell,fracturedPane(shell,(u,t)=>pane(-1,u,t,.0035)),m)
   const sweepScreen=wiperAssembly(shell,(x,y,d)=>pane(-1,(x-.34)/.775,.006+.962*y/glassHeight,d))
   const suspension=new THREE.Group()
   suspension.name='Sprung chassis'
@@ -235,6 +242,7 @@ export function createExterior(entry) {
     const hub=new THREE.Group(), rolling=rim.clone()
     if(shape)rolling.scale.set(shape.tyre/.155,radius/tireRadius,radius/tireRadius)
     else if(m.works)rolling.scale.x=1.09
+    if(entry?.battle)rolling.scale.x=entry.tyreWidth/.155
     hub.name=(end===-1?'Front':'Rear')+(s<0?' left':' right')
     hub.position.set(span*.5*s,radius,halfBase*end)
     hub.add(rolling)
@@ -242,13 +250,21 @@ export function createExterior(entry) {
     // The footprint stays down as the tread rotates. Bulge at the bead,
     // compress at the bottom, leave the rim and hub circular.
     const soft={value:new THREE.Vector3()}
+    const source={value:new THREE.Vector4(0,0,0,0).setComponent(wheels.length,1)}
     for(const mesh of rolling.children){
-      if(!['Tire compound','Tread edge'].includes(mesh.material.name))continue
+      const rubber=['Tire compound','Tread edge'].includes(mesh.material.name)
       const base=mesh.material
       const mat=mesh.material=base.clone()
-      mat.customProgramCacheKey=()=>base.customProgramCacheKey()+'-low-pressure'
+      mat.userData.roadCoat=true
+      mat.customProgramCacheKey=()=>base.customProgramCacheKey()+(rubber?'-low-pressure':'-rim')
       mat.onBeforeCompile=(shader,renderer)=>{
         base.onBeforeCompile(shader,renderer)
+        shader.uniforms.tyreSource=source
+        shader.vertexShader='varying vec3 wheelLocal;\n'+shader.vertexShader
+          .replace('#include <begin_vertex>','wheelLocal=position;\n#include <begin_vertex>')
+        shader.fragmentShader='varying vec3 wheelLocal;uniform vec4 tyreSource;\n'+shader.fragmentShader
+        coatShader(shader,setFinish.coat,'wheelDirt(wheelLocal,tyreSource)')
+        if(!rubber)return
         shader.uniforms.contactPatch=soft
         shader.vertexShader='uniform vec3 contactPatch;\n'+shader.vertexShader
           .replace('#include <begin_vertex>',`
@@ -265,6 +281,7 @@ export function createExterior(entry) {
 
   shell.add(floor)
   const moveAxles=articulate(root,shell,wheels,entry)
+  const damage=detachable(root,{fore,aft,lid,boot,kit,wheelNodes:wheels.map(w=>w.rolling)},update)
   let engine,cargo,trim
   // Build once per car as the stage loads. No baking of grain, waybills
   // or piping on the first frame when the driver looks behind.
@@ -278,35 +295,45 @@ export function createExterior(entry) {
   function installEngine(){
     engine??=fitEngine(shell,shape?.eleven?boot:lid,entry,warp)
   }
+  let sunPrepared=false
   function prepareStage(){
     prepareRear()
     // Keep title/garage selection light, but never bake the engine's
     // ambient occlusion on the first frame of an accident.
     installEngine()
     engine({},0)
+    if(!sunPrepared){
+      prepareSun(root)
+      sunPrepared=true
+    }
   }
   function update(view={},reflected=false) {
     const {steer=0,spin=0,brake=0,roll=0,pitch=0,heave=0,wheelDrop,wheelSpin,wheelSteer,sweep=0}=view
+    doors.beforeDents(view.condition)
     dents(view.condition)
     mirrors.update(view.condition)
+    doors.update(view.condition)
     carrier?.(shell,view.carrier)
     glass(view.condition)
     const c=view.condition
     fittings(fore,aft,c)
-    const showBay=m.estate&&(view.inspection||view.rearCabin)
+    damage.update(view,reflected)
+    const showBay=m.estate&&(view.inspection||view.rearCabin||!!(c?.missing&parts.boot))
     if(view.rearCabin&&!shape&&!trim)trim=rearTrim(shell,m)
     trim?.(!!view.rearCabin,c)
     const gate=view.inspection?clamp(view.gate||0):0
     latch.rotation.x=shape?.pickup?Math.max(1.569*gate,c?.trunk||0):
       m.estate&&view.inspection?-1.605*gate:-(c?.trunk||0)
     if(m.estate&&!cargo&&(showBay||c?.trunk>.008))cargo=fitCargo(shell,boot,m,entry,rim)
-    cargo?.(latch.rotation.x,showBay)
+    cargo?.(latch.rotation.x,showBay,!!(c?.missing&parts.boot),c)
     const behind=shape?.eleven
     const open=clamp(Math.max(view.open||0,((behind?c?.trunk:c?.lid)||0)/1.238))
     pivot.rotation.x=behind?-(c?.lid||0):-1.238*open
     if(behind)latch.rotation.x=-Math.max(1.605*(view.open||0),c?.trunk||0)
-    if((open||view.underside)&&!engine)installEngine()
-    engine?.(view,open)
+    const exposed=c?.missing&(behind?parts.boot:parts.bonnet)
+    if((open||view.underside||exposed)&&!engine)installEngine()
+    engine?.(view,exposed?1:open)
+    exhaust(view)
     if(root.visible||reflected){
       sweepScreen(sweep)
       placeCrew(view)
@@ -316,13 +343,13 @@ export function createExterior(entry) {
     suspension.position.y=.442+heave
     for(let i=0;i<wheels.length;i++) {
       const {hub,rolling,end,s}=wheels[i]
-      const damage=c?.corners[i],arm=damage?.arm||0
+      const damage=c?.corners?.[i]
       const tyre=view.tyres?.[i]
       const camber=tyre?.camber||tyre?.bent||damage?.bend||0
       const phase=wheelSpin?.[i]??spin
       // A folded wishbone pulls the hub inward. Suspension arms and
       // half-shafts use this same hub transform in articulate().
-      const inward=.027*arm+.038*arm**3
+      const inward=inset(damage)
       hub.position.set(s*(span*.5-inward),radius+(wheelDrop?.[i]||0),
         halfBase*end+(damage?.setback||0))
       hub.rotation.y=(s<0?pi:0)-(wheelSteer?.[i]??(end===-1?steer:0))
@@ -352,5 +379,6 @@ export function createExterior(entry) {
       .map(o=>({geometry:o.geometry,tone:tones.get(o.material)}))
     return {panels,ride:.442}
   }
-  return {root,update,setFinish,silhouette,mirrors,prepareRear,prepareStage}
+  return {root,update,setFinish,silhouette,mirrors,prepareRear,prepareStage,loose:damage.loose,
+    get frontBay(){return shape?.eleven?kit.well:engine?.fixed}}
 }

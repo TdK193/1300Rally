@@ -1,12 +1,12 @@
 import {weigh,applyFuel} from '../../mass.js'
 import {utility} from '../../runningGear.js'
+import {running,spares} from './geometry.js'
+export {running,spares}
 
 // Competition conversion, using the single cab and its original wheelbase.
 // These are game estimates in kg and metres. Place the parts at their
 // mounts, including each wheel separately in the polar moment. Remove the
 // spare and carrier under the floor before loading the two upright wheels.
-export const running={radius:.338,tyre:.215,track:1.482,halfWidth:.89}
-export const spares={x:.33,y:1.092,z:1.19}
 const conversion=[
   // kg, height, station (+aft), mean squared distance about that station
   [-122,.551,-1.686,.049], [126,.571,-1.658,.055], // 106-10 to K4M RS

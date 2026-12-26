@@ -1,4 +1,5 @@
 import {bucket,throughGlass} from '../raid/cell.js'
+import {footwell} from '../doors/occupants.js'
 import {seq,mix,tau,smooth,material} from '../dacia1300/extSurface.js'
 
 // What the other cameras can see through the actual windows. Front
@@ -26,8 +27,31 @@ function seat(b,m,p,s,seatCentre,cloth){
   }
 }
 
+// Keep the top rail and inner face in their original positions. The
+// bottom of the rear trim panel wraps over the top of the wheelhouse.
+// Extend the rise forward a little to clear the coarser rival stations.
+function quarterTrim(b,m,p,s,half,dy,edge,back){
+  const y=.639+dy,x=half-.016
+  if(p.pickup){
+    b.box(m.seat,[s*x,y,(edge+back)*.5],[.039,.411,back-edge],.014)
+    return
+  }
+  const section=[[-.019,.036],[-.009,0],[.012,0],[.019,.036],[.019,.973],
+    [.008,1],[-.008,1],[-.019,.973],[-.019,.036]]
+  const at=([u,v],z)=>{
+    const excess=Math.max(0,Math.abs(z-p.axle)-.041)
+    const lower=Math.max(y-.2055,p.archHeight(p.axle+excess)+.031)
+    return [s*(x+u),mix(lower,y+.2055,v),z]
+  }
+  b.grid(m.seat,section,seq(27,edge,back),at)
+  for(const z of [edge,back]){
+    b.grid(m.seat,[0,1,2,3],1,(i,t)=>at(section[t?7-i:i],z))
+  }
+}
+
 export function passengerCell(b,m,p){
   const [,dy,dz]=p.driver
+  footwell(b,m,p)
   const trim=p.eleven?material('Walnut fascia',0x886141,.497):p.sport?m.pad:m.seat
   const upholstery=material('Seat weave',p.pickup?0x48494b:p.eleven?0x23201e:0x34343a,.755)
   const half=p.eleven?.664:.706
@@ -50,15 +74,19 @@ export function passengerCell(b,m,p){
   b.rod(m.steel,[a,y,z+.035],pos,.01,8)
   b.box(m.rubber,pos,[.217,.063,.029],.014)
   b.box(m.trim,[0,y-.058,z+.149],[.204,.052,.007],.003)
-  b.grid(m.lining,32,14,(u,t)=>{
-    const [x,y,z]=p.roof(mix(p.front[1],p.back[1],t),(u*2-1)*.988)
-    return [x,y-.017,z]
+  // Follow the same longitudinal stations as the outer steel when hit.
+  b.grid(m.lining,seq(28,-.95,.95),seq(41,p.back[1],p.front[1]).slice(1,-1),(u,v)=>{
+    const [x,y,z]=p.roof(v,u)
+    return [x,y-.021,z]
   })
   for(const s of [-1,1]){
     seat(b,m,p,s,p.eleven?.326:.35,upholstery)
-    b.box(m.seat,[s*(half-.016),.639+dy,(front+back)*.5],[.039,.411,back-front],.014)
-    b.rod(m.rubber,[s*(half-.019),.892+dy,front],[s*(half-.019),.9+dy,back],.014,8)
-    b.box(m.seat,[s*(half-.041),.687+dy,p.front[0]+.501],[.06,.062,.357],.022)
+    const edge=b.doors?(p.eleven?.829:p.post[0]+.044):front
+    if(back>edge){
+      quarterTrim(b,m,p,s,half,dy,edge,back)
+      b.rod(m.rubber,[s*(half-.019),.892+dy,edge],[s*(half-.019),.9+dy,back],.014,8)
+    }
+    if(!b.doors)b.box(m.seat,[s*(half-.041),.687+dy,p.front[0]+.501],[.06,.062,.357],.022)
     const B=t=>p.sideGlass(s,mix(...p.post,t),t,-.021)
     b.line(m.seat,seq(11).map(B),.024,7,21)
     if(!m.raid)b.line(m.rubber,[B(.692),[s*.535,.869+dy,.263+dz],[s*.42,.575+dy,.122+dz]],.014,5,12)
@@ -66,7 +94,7 @@ export function passengerCell(b,m,p){
       const hoop=t=>p.sideGlass(s,(p.pickup?.341:p.sport?.569:.469)-.031*t,t,-.062)
       const top=hoop(.937)
       b.line(m.trim,[[s*.589,.34,p.pickup?.34:p.sport?.63:.53],hoop(.092),hoop(.716),top,[s*.381,top[1]+.017,top[2]],[0,top[1]+.036,top[2]]],.019,8,25)
-      if(!p.pickup)b.rod(m.trim,top,[-s*.538,.63,parcel-.05],.014,7)
+      if(!p.pickup&&!m.battle)b.rod(m.trim,top,[-s*.538,.63,parcel-.05],.014,7)
     }
   }
   if(p.pickup){

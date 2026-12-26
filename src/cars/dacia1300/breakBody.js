@@ -128,16 +128,25 @@ export function closeBreak(body,m,gate,frame){
 
 export function loadSpace(b,m,frame){
   b.box(m.seat,[0,1.377,1.139],[1.163,.041,1.032],.019)
-  b.box(m.seat,[0,.51,1.5],[1.302,.083,1.265],.022)
-  b.box(m.rubber,[0,.559,1.555],[1.138,.014,1.165],.005)
-  for(let i=-11;i<=11;i++)
-    b.box(m.seat,[.046*i,.567,1.551],[.012,.003,1.125],.0014)
+  // The wide, flat loading sill gives way to a narrower carpet between
+  // the wheels. Sweep the padded covers up over the steel wheelhouses.
+  const top=z=>.552+.164*smooth((z-.858)/.204)*smooth((1.604-z)/.204)
+  b.box(m.seat,[0,.51,1.5],[.894,.083,1.265],.012)
+  b.box(m.rubber,[0,.559,1.555],[.888,.014,1.165],.005)
+  for(let i=-11;i<=11;i++){
+    const start=Math.abs(i)>9?1.602:.988
+    b.box(m.seat,[.046*i,.567,(2.114+start)*.5],[.012,.003,2.114-start],.0014)
+  }
   for(const s of [-1,1]){
+    b.box(m.seat,[s*.547,.51,1.858],[.208,.082,.55],.012)
+    b.box(m.rubber,[s*.506,.558,1.861],[.133,.014,.553],.004)
     // Padded inner quarter, wheel tub, latch striker and a recessed
     // bright strip at the top of the vinyl trim.
     b.grid(m.seat,seq(26,.988,sillZ),6,(z,t)=>[
-      s*(frame.ledge(z)-.024-.082*t),frame.belt(z)-.006-.422*t,z])
-    b.box(m.seat,[s*.606,.596,1.244],[.214,.172,.745],.068)
+      s*(frame.ledge(z)-.024-.082*t),mix(frame.belt(z)-.006,top(z)-.026,t),z])
+    const tub=[[.438,0],[.44,.658],[.444,.814],[.451,.927],[.469,.985],
+      [.489,1],[.617,.998],[.681,.98],[.706,.849],[.712,.702]]
+    b.grid(m.seat,seq(28,.856,1.608),tub,(z,[x,t])=>[s*x,mix(.535,top(z),t),z])
     b.box(m.rubber,[s*.629,.708,2.031],[.048,.354,.108],.018,[0,-s*.38,0])
     b.line(m.trim,seq(25,1.076,2.015).map(z=>[s*(frame.ledge(z)-.029),frame.belt(z)-.041,z]),.004)
     b.box(m.trim,[s*.594,.661,2.146],[.013,.044,.032],.004)

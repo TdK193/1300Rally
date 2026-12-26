@@ -22,6 +22,44 @@ export function treeCard(layered){
   return quad
 }
 
+// The distant stands are static, with one continuous run of instances per
+// tile. Keep their order, but stop at the last potentially visible run.
+// Bounds cover both card geometries, the tallest tip and all orientations
+// of the lean in orientCard, including views from behind the stand.
+const tileView=new T.Frustum(),vp=new T.Matrix4(),corner=new T.Vector3()
+export function clipTreeCards(mesh,env){
+  const {instanceMatrix,material}=mesh,{array,version}=instanceMatrix
+  const stride=32,rows=[]
+  for(let i=0;i<mesh.count;i+=stride){
+    const box=new T.Box3(),end=Math.min(i+stride,mesh.count)
+    for(let j=i*16;j<end*16;j+=16){
+      const x=array[j+12],y=array[j+13],z=array[j+14],h=array[j+5]
+      const r=.5*Math.abs(array[j])+1.3*Math.hypot(array[j+8],array[j+10])
+      box.expandByPoint(corner.set(x-r,y-.14*h,z-r))
+      box.expandByPoint(corner.set(x+r,y+1.3*h,z+r))
+    }
+    rows.push(box.expandByScalar(.04))
+  }
+  let saved
+  mesh.onBeforeRender=(renderer,scene,camera,geometry,mat)=>{
+    saved=mesh.count
+    if((mat&&mat!==material)||mesh.instanceMatrix!==instanceMatrix||instanceMatrix.version!==version)return
+    // orientCard projects world positions with the actual pass camera.
+    // Its coverage fade always uses the driving eye, even on a cube face.
+    vp.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse)
+    tileView.setFromProjectionMatrix(vp,camera.coordinateSystem,camera.reversedDepth)
+    const eye=env.eye.value,reach=env.forestRange.value+.5
+    while(mesh.count>0){
+      const i=Math.floor((mesh.count-1)/stride),box=rows[i]
+      const dx=Math.max(0,box.min.x-eye.x,eye.x-box.max.x)
+      const dz=Math.max(0,box.min.z-eye.z,eye.z-box.max.z)
+      if(dx*dx+dz*dz<=reach*reach&&tileView.intersectsBox(box))break
+      mesh.count=i*stride
+    }
+  }
+  mesh.onAfterRender=()=>{mesh.count=saved}
+}
+
 const envelopes=crownWidths.map(q=>new T.Vector4(...q).multiplyScalar(.01))
 export function orientCard(shader,atlas,layered){
   if(layered)shader.uniforms.crownWidths={value:envelopes}

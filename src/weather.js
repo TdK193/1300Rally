@@ -27,9 +27,9 @@ export function mistField(){
 
 export class Spray {
   constructor(scene,climate,spec){
-    const count=this.count=climate.loess?1024:512
+    const count=this.count=(climate.loess?1024:512)*(spec.battle?2:1)
     this.flecks=new TreadWake(scene,spec)
-    this.quota=new Float64Array(4)
+    this.quota=new Float64Array(spec.battle?24:4)
     this.climate=climate;this.spec=spec
     this.items=Array.from({length:count},()=>({p:new T.Vector3(),v:new T.Vector3(),up:new T.Vector3(),age:2}))
     const geometry=new T.BufferGeometry()
@@ -132,8 +132,9 @@ export class Spray {
     this.pos.array.fill(0);this.pos.needsUpdate=true
     this.variation.array.fill(0);this.variation.needsUpdate=true
   }
-  emit(car,v,index,intensity,liquid){
+  emit(car,v,index,intensity,liquid,rival=false,lag=0){
     const r=this.rand
+    const spec=v.spec??this.spec
     const speed=Math.abs(v.u),sign=Math.sign(v.u)
     const wheel=this.items[this.next++%this.count]
     const side=index<2?-1:1,axle=index%2?-1:1
@@ -143,8 +144,10 @@ export class Spray {
     const drive=liquid?1:.76
     const wash=v.tyres[index].wash||0
     const splash=1+.42*water+.51*wash
-    wheel.p.set(side*(this.spec.track*.5+.16*r()-.065),.064+.073*r()+bend,
-      -axle*this.spec.wheelbase*.5+sign*(.134+.18*r()))
+    wheel.rival=rival
+    const t=v.tyres[index]
+    wheel.p.set(side*(spec.track*.5-(t.inset||0)+.16*r()-.065)-v.v*lag,.064+.073*r()+bend,
+      -axle*spec.wheelbase*.5+(t.setback||0)+sign*(.134+.18*r())+v.u*lag)
     wheel.p.applyQuaternion(car.quaternion).add(car.position)
     wheel.up.set(0,1,0).applyQuaternion(car.quaternion)
     wheel.ground=wheel.up.dot(car.position)+bend
@@ -168,20 +171,45 @@ export class Spray {
       wheel.v.y+=rise*(.75+2.35*r())
       wheel.amount*=1.78+1.07*rise
     }
+    if(rival){
+      wheel.amount*=liquid?1.26:this.climate.loess?.52:1
+      wheel.duration*=.85
+    }
   }
-  update(car,vehicle,mode,dt,canvas,camera,sun,post,quality){
+  // Share one mist buffer and one draw across the grid. Emission follows
+  // each tyre's actual film, slip and load, including airborne wheels.
+  trail(car,vehicle,dt,seat=0,density=1){
+    if(dt<=0||vehicle.excursion)return
+    for(let i=0;i<4;i++){
+      const t=vehicle.tyres[i],flow=wakeRate(t,vehicle.film?.water[i])
+      const spray=clamp((flow.speed-1.6)/13,0,1)*flow.touch
+      const dust=clamp(t.loose+flow.sliding*.12,0,1)*(1-t.wet*.9)
+      const intensity=(dust+flow.flux)*spray
+      if(intensity<=.01)continue
+      const k=4*seat+i
+      const rate=density*Math.min(87,4.6*flow.speed)*Math.sqrt(intensity)
+      this.quota[k]+=dt*rate
+      while(this.quota[k]>=1){
+        this.quota[k]--
+        const water=this.rand()*(dust+flow.flux)<flow.flux
+        this.emit(car,vehicle,i,intensity,water,seat>0,this.quota[k]/rate)
+      }
+    }
+  }
+  update(car,vehicle,mode,dt,canvas,camera,sun,post,quality,pack=null){
     // Keep a short wake behind the physical contact points, including
     // when the driver cannot see it. Switching to chase or freezing a
     // shot should not erase a wheel splash halfway through its flight.
-    const wasHidden=!this.mesh.visible
-    this.mesh.visible=mode===2||mode===3
+    const wasHidden=!this.outside
+    const outside=this.outside=mode===2||mode===3
+    this.mesh.visible=outside||!!pack
     this.flecks.update(car,vehicle,dt,camera,canvas.width,canvas.height,sun,post,quality)
-    this.wave.update(this.flecks.mesh.parent,vehicle,this.mesh.visible,post)
+    this.wave.update(this.flecks.mesh.parent,vehicle,outside,post)
     if(this.mesh.parent!==this.flecks.mesh.parent){
       this.flecks.mesh.parent.add(this.mesh)
       this.mesh.material.depthTest=!post
     }
-    if(!this.mesh.visible)this.flecks.mesh.visible=false
+    if(!outside)this.flecks.mesh.visible=false
     else if(wasHidden){
       for(const field of [this.flecks.origin,this.flecks.impulse,this.flecks.finish]){
         field.clearUpdateRanges()
@@ -190,17 +218,14 @@ export class Spray {
     }
     this.uniforms.resolution.value=canvas.height
     this.uniforms.air.value=vehicle?.wiper?.clock??this.uniforms.air.value+dt
-    for(let i=0;!vehicle.excursion&&i<4;i++){
-      const t=vehicle.tyres[i],flow=wakeRate(t,vehicle.film?.water[i])
-      const spray=clamp((flow.speed-1.6)/13,0,1)*flow.touch
-      const dust=clamp(t.loose+flow.sliding*.12,0,1)*(1-t.wet*.9)
-      const intensity=(dust+flow.flux)*spray
-      if(intensity<=.01)continue
-      this.quota[i]+=dt*Math.min(87,4.6*flow.speed)*Math.sqrt(intensity)
-      while(this.quota[i]>=1){
-        this.quota[i]--
-        this.emit(car,vehicle,i,intensity,this.rand()*(dust+flow.flux)<flow.flux)
-      }
+    this.trail(car,vehicle,dt)
+    if(pack)for(let i=0;i<pack.rivals.length;i++){
+      const root=pack.rivals[i].root,e=pack.race.entries[i+1]
+      if(!root.visible||e.outAt!==null)continue
+      const distance=root.position.distanceTo(camera.position)
+      if(distance>=95)continue
+      const rate=(quality==='low'?.29:.53)*(1-.83*T.MathUtils.smoothstep(distance,20,95))
+      this.trail(root,e.vehicle,dt,i+1,rate)
     }
     this.active=false
     for(let j=0;j<this.count;j++){
@@ -219,7 +244,7 @@ export class Spray {
       i.p.addScaledVector(i.v,dt0)
       this.pos.setXYZ(j,i.p.x,i.p.y,i.p.z)
       this.plane.setXYZW(j,i.up.x,i.up.y,i.up.z,i.p.dot(i.up)-i.ground)
-      this.variation.setXYZW(j,i.age,i.size,i.wet,i.amount)
+      this.variation.setXYZW(j,i.age,i.size,i.wet,outside||i.rival?i.amount:0)
     }
     this.variation.needsUpdate=this.pos.needsUpdate=this.plane.needsUpdate=true
   }

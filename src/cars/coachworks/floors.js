@@ -10,6 +10,11 @@ function pan(b,p,paint){
   // has a deep tunnel above the 51 C transfer case and propeller shafts.
   const truck=p.pickup
   const fore=truck?-1.018:-.841,aft=truck?.527:.844,width=truck?.751:.664
+  // Only the centre tunnel runs to the crossmembers. Return the outer
+  // stamping and both sill seams behind the model's actual arch corners.
+  const start=p.frontArch[0]-p.axle+.048,end=Math.min(aft,p.axle-p.rearArch[0]-.048)
+  const corner=(x,z)=>z+smooth((Math.abs(x)-.257)/.106)*(
+    (start-fore)*smooth(1-(z-fore)/.28)+(end-aft)*smooth(1-(aft-z)/.26))
   const bottom=truck?.312:.232
   const sheet=(x,z)=>{
     const a=Math.abs(x)
@@ -22,25 +27,25 @@ function pan(b,p,paint){
   }
   b.grid(paint,148,seq(44,fore,aft),(u,z)=>{
     const x=width*(u*2-1)
-    return [x,sheet(x,z),z]
+    return [x,sheet(x,z),corner(x,z)]
   })
   for(const z of [fore+.061,-.045,aft-.083]){
     const path=seq(34,-width+.025,width-.025)
     b.grid(seam,path,[[-.032,.009],[-.021,-.021],[.022,-.021],[.035,.007]],
-      (x,[dz,y])=>[x,sheet(x,z+dz)+y,z+dz])
+      (x,[dz,y])=>[x,sheet(x,z+dz)+y,corner(x,z+dz)])
     for(const s of sides)for(const d of [.184,.412,width-.061]){
-      b.bolt([s*d,sheet(s*d,z)-.023,z],.007,'y',galvanised,true)
+      b.bolt([s*d,sheet(s*d,z)-.023,corner(d,z)],.007,'y',galvanised,true)
     }
   }
   for(const s of sides){
     const sill=s*(width-.033)
-    b.box(paint,[sill,bottom+.036,(fore+aft)*.5],[.107,.085,aft-fore+.041],.015)
-    b.box(seam,[sill,bottom-.009,(fore+aft)*.5],[.012,.025,aft-fore+.018])
+    b.box(paint,[sill,bottom+.036,(start+end)*.5],[.107,.085,end-start+.041],.015)
+    b.box(seam,[sill,bottom-.009,(start+end)*.5],[.012,.025,end-start+.018])
     for(let i=0;i<5;i++){
-      const z=mix(fore+.125,aft-.127,i/4)
+      const z=mix(start+.125,end-.127,i/4)
       b.cyl(rubber,[sill-s*.029,bottom-.009,z],.011,.008,'y',10)
     }
-    const rail=s*(truck?.397:.365)
+    const rail=s*(truck?.397:.324)
     // Paired front crossmember, rack mounts and tie-brackets.
     const z=-p.axle
     const y=truck?.296:.232
@@ -109,20 +114,24 @@ function rearFloor(b,p,paint){
   const front=p.nose+.054,back=p.tail-.112
   // Luggage well and lower front opening. No sump, driveshafts or
   // radiator under the nose of a rear-engined 1100.
-  b.grid(paint,20,[[front,.522],[front,.326],[-1.661,.294],[-1.258,.292],[-1.057,.338],[-.851,.328]],
-    (u,[z,y])=>[(u-.5)*.996,y+.017*Math.cos(8*tau*u),z])
-  b.box(crackle,[0,.519,-1.293],[1.015,.033,.814],.014)
-  b.box(paint,[0,.597,-.871],[1.107,.58,.051],.014)
+  // The spare basket sits between the two inner wings. Flare the tray
+  // towards the nose only after clearing the front tyre.
+  b.grid(paint,20,[[front,.522],[front,.326],[-1.661,.294],[-1.502,.292],[-1.258,.292],[-1.057,.338],[-.771,.328]],
+    (u,[z,y])=>[(u-.5)*(.996-.264*smooth((z+1.67)/.168)),y+.017*Math.cos(8*tau*u),z])
+  b.box(crackle,[0,.519,-1.293],[.736,.033,.814],.014)
+  b.box(paint,[0,.597,-.771],[1.107,.58,.051],.014)
   wheelBasket(b,0,.409,-1.456,.277)
   b.rod(iron,[-.257,.283,-1.72],[.257,.283,-1.72],.016)
   b.pipe(seam,[[-.257,.26,-1.72],[-.277,.241,-1.503],[0,.237,-1.443],[.277,.241,-1.503],[.257,.26,-1.72]],.011)
   for(const s of sides){
-    b.box(paint,[s*.361,.578,-1.346],[.161,.096,.668],.029)
-    b.box(crackle,[s*.425,.622,-1.128],[.124,.186,.234],.033)
-    b.box(paint,[s*.466,.545,-1.324],[.092,.385,.878],.024)
-    b.box(paint,[s*.386,.421,1.301],[.115,.154,.849],.025)
-    b.box(graphite,[s*.386,.332,1.199],[.062,.037,1.035],.013)
-    b.box(paint,[s*.446,.669,1.116],[.149,.141,.373],.027)
+    // Both rail returns are below the removable tray at y=.54, even
+    // at its lowered centre. The tools sit on its raised shoulders.
+    b.box(paint,[s*.29,.47,-1.346],[.161,.081,.668],.023)
+    b.box(crackle,[s*.312,.489,-1.128],[.124,.082,.234],.025)
+    b.box(paint,[s*.328,.442,-1.324],[.092,.178,.878],.024)
+    b.box(paint,[s*.315,.421,1.301],[.115,.154,.849],.025)
+    b.box(graphite,[s*.339,.332,1.199],[.062,.037,1.035],.013)
+    b.box(paint,[s*.368,.669,1.116],[.149,.141,.373],.027)
     b.cyl(iron,[s*.439,.61,1.113],.083,.021,'y',18)
     b.bolt([s*.439,.591,1.113],.012,'y',bright,true)
     b.rod(graphite,[s*.386,.446,1.705],[s*.386,.348,1.602],.023)
@@ -137,8 +146,8 @@ function rearFloor(b,p,paint){
     b.bolt([x,.32,1.483],.014,'y',galvanised,true)
   }
   b.box(paint,[0,.627,.76],[1.085,.508,.074],.023)
-  b.box(graphite,[0,.634,1.038],[1.044,.491,.017],.012)
-  feed(b,0,.599,.883,.799,.266,.216)
+  b.box(graphite,[0,.634,1.038],[.736,.491,.017],.012)
+  feed(b,0,.599,.883,.743,.266,.216)
   b.pipe(iron,[[.307,.67,.901],[.402,.746,.972],[.54,.777,1.157],[.625,.79,1.208]],.022)
   b.pipe(bundy,[[.033,.732,.884],[.283,.725,.947],[.326,.464,1.053],[.197,.436,1.338]],.005,23,6)
   // Two hard hydraulic lines follow the pressed spine to the rear discs.
@@ -147,17 +156,11 @@ function rearFloor(b,p,paint){
     b.pipe(bundy,[[x,.421,-1.052],[x,.287,-.758],[x,.247,-.428],[x,.243,.437],[x,.312,.768],[x,.332,.96]],.004,21,6)
     for(const z of [-.421,-.025,.393])b.box(iron,[x,.238,z],[.022,.008,.015])
   }
-  // The compact transverse silencer sits directly below the rear apron.
+  // Fixed pipe and right-hand swivel of the transverse silencer.
   b.pipe(baked,[[-.235,.447,1.347],[-.235,.334,1.404],[-.239,.262,1.55],[-.282,.302,1.721],
-    [-.232,.314,1.717],[.198,.318,1.71],[.292,.308,1.75],[.286,.3,1.823]],.022,34,11)
-  b.cyl(tin,[0,.3,1.799],.061,.599,'x',22)
-  for(const a of [-.294,-.248,.248,.294]){
-    b.ring(iron,[a,.3,1.799],.062,.004,'x',19)
-    if(Math.abs(a)<.29)b.rod(iron,[a,.351,1.803],[a,.372,1.762],.009)
-  }
-  b.pipe(baked,[[-.298,.303,1.796],[-.345,.299,1.8],[-.421,.291,1.848],[-.437,.287,2.012]],.024)
-  b.cyl(cavity,[-.437,.287,2.014],.021,.003,'z')
-  b.ring(galvanised,[-.437,.287,2.013],.023,.0025,'z')
+    [-.232,.314,1.717],[.198,.318,1.71],[.292,.308,1.75],[.286,.3,1.799]],.022,34,11)
+  b.cyl(galvanised,[.301,.3,1.799],.032,.023,'x',17)
+  for(const x of [-.248,.248])b.box(rubber,[x,.389,1.762],[.029,.064,.031],.012)
 }
 
 function utilityFloor(b,p,paint){
@@ -165,13 +168,16 @@ function utilityFloor(b,p,paint){
   const path=[[-2.033,.434],[-1.714,.398],[-1.238,.396],[-.974,.376],[-.778,.328],
     [.329,.33],[.546,.409],[.851,.457],[1.113,.54],[1.38,.569],[1.638,.541],[1.952,.469],[2.242,.463]]
   const section=[[-.044,.067],[-.044,-.066],[-.038,-.071],[.039,-.071],[.044,-.065],[.044,.065],[-.044,.067]]
+  // Dogleg the rails inboard under the front towers. The rear stays
+  // wider to pick up the leaf spring eyes and axle stops.
+  const rail=z=>.452-.072*smooth((-.71-z)/.259)
   for(const s of sides){
     // Full-height boxed rails kick up over the live rear axle.
-    b.grid(paint,section,path,([dx,d],[z,h])=>[s*(.452+dx),h+d,z])
-    b.line(seam,path.map(([z,h])=>[s*.491,h-.065,z]),.005,6,28)
+    b.grid(paint,section,path,([dx,d],[z,h])=>[s*(rail(z)+dx),h+d,z])
+    b.line(seam,path.map(([z,h])=>[s*(rail(z)+.039),h-.065,z]),.005,6,28)
     for(const [z,h] of path.slice(1,-1)){
-      b.cyl(crackle,[s*.452,h-.072,z],.017,.006,'y',10)
-      b.cyl(cavity,[s*.452,h-.076,z],.01,.003,'y',10)
+      b.cyl(crackle,[s*rail(z),h-.072,z],.017,.006,'y',10)
+      b.cyl(cavity,[s*rail(z),h-.076,z],.01,.003,'y',10)
     }
     for(const [z,h] of [[half-.626,.373],[half+.664,.39]]){
       for(const d of [-.04,.04]){
@@ -179,29 +185,29 @@ function utilityFloor(b,p,paint){
         b.bolt([s*.452+d,h+.077,z],.013,'x',galvanised,true)
       }
     }
-    b.box(iron,[s*.452,.586,1.099],[.115,.115,.109],.01)
+    b.box(iron,[s*.452,.586,1.099],[.084,.115,.109],.01)
     b.cyl(rubber,[s*.452,.49,half],.041,.079,'y',13,.029)
     b.box(iron,[s*.452,.537,half],[.094,.019,.096],.006)
     // Fuel and brake pipes tuck into the inside face of the frame.
     for(let i=0;i<3;i++){
-      const x=.398-i*.011
-      b.line(i===1?galvanised:bundy,path.slice(1,i===2?9:11).map(([z,h])=>[s*x,h-.018,z]),.0041,6,32)
+      b.line(i===1?galvanised:bundy,path.slice(1,i===2?9:11).map(([z,h])=>[s*(rail(z)-.054-i*.011),h-.018,z]),.0041,6,32)
     }
     for(const z of [.576,.976,1.54,1.917,2.194]){
       const shelf=z<.8||z>1.8
       b.box(iron,[s*.449,shelf?.567:.611,z],[.087,shelf?.148:.055,.077],.008)
-      b.bolt([s*.49,.592,z],.011,'x',bright,true)
+      b.bolt([s*.486,.592,z],.011,'x',bright,true)
     }
     b.box(iron,[s*.319,.354,bearing],[.287,.033,.056],.007)
     b.rod(iron,[s*.061,.422,bearing],[s*.21,.354,bearing],.024)
     b.bolt([s*.213,.333,bearing],.012,'y',galvanised,true)
-    b.box(enamel,[s*.644,.309,-.313],[.143,.029,1.315],.011)
+    b.box(enamel,[s*.644,.309,-.273],[.143,.029,1.235],.011)
     b.box(iron,[s*.237,.439,-1.682],[.197,.084,.093],.01)
     b.box(rubber,[s*.219,.493,-1.682],[.078,.045,.086],.012)
   }
   for(const z of [.553,.934,1.53,1.934,2.194]){
-    b.box(crackle,[0,.615,z],[z===1.53?1.008:1.425,.051,.089],.008)
-    b.box(iron,[0,.591,z],[z===1.53?1.008:1.425,.006,.117])
+    const width=Math.abs(z-half)<p.rearArch[0]+.066?.984:1.425
+    b.box(crackle,[0,.615,z],[width,.051,.089],.008)
+    b.box(iron,[0,.591,z],[width,.006,.117])
   }
   b.cyl(graphite,[0,.357,bearing],.075,.066,'z',19)
   b.ring(rubber,[0,.357,bearing-.036],.061,.014,'z')
@@ -213,7 +219,7 @@ function utilityFloor(b,p,paint){
   b.rod(graphite,[-.068,.432,-.828],[-.068,.446,-.198],.012)
   b.cyl(rubber,[-.068,.443,-.231],.028,.137,'z',14)
   b.pipe(iron,[[.089,.421,-1.106],[.142,.408,-.871],[.143,.405,-.326],[.109,.472,-.245]],.009)
-  b.box(enamel,[0,.519,-.985],[1.042,.287,.039],.017)
+  b.box(enamel,[0,.519,-.985],[.838,.287,.039],.017)
   // Offset, saddle-free tank on the right, with the prop shaft on its left.
   feed(b,.268,.346,.706,.296,.243,.698)
   b.pipe(graphite,[[.338,.466,.737],[.369,.523,.796],[.617,.584,.8],[.728,.746,.822],[.798,.773,.823]],.024)
@@ -227,10 +233,10 @@ function utilityFloor(b,p,paint){
     if(z>.276&&z<.77)b.pipe(iron,[[-.309,.218,z],[-.347,.227,z],[-.359,.301,z],[-.425,.366,z]],.008,12)
   }
   b.pipe(baked,[[-.248,.251,.813],[-.258,.274,.945],[-.297,.51,1.217],[-.294,.524,1.395],
-    [-.306,.413,1.56],[-.357,.319,1.742],[-.369,.292,2.171],[-.381,.284,2.266]],.024,42,12)
-  b.cyl(cavity,[-.381,.284,2.268],.021,.003,'z')
-  b.ring(bright,[-.381,.284,2.267],.023,.002,'z',18)
-  b.rod(iron,[-.369,.308,2.135],[-.453,.411,2.128],.01)
+    [-.306,.413,1.56]],.024,24,12)
+  b.blob(iron,[-.306,.413,1.56],[.033,.032,.036])
+  b.box(rubber,[-.445,.391,2.133],[.031,.081,.037],.009)
+  b.bolt([-.462,.417,2.133],.01,'x',bright,true)
   if(!p.raid)wheelBasket(b,0,.443,1.897,.313)
   for(const s of sides){
     if(p.raid){

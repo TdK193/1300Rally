@@ -13,6 +13,7 @@ function visit([exterior,cockpit],resource){
     }
   }
   exterior.root.traverse(collect)
+  exterior.loose?.traverse(collect)
   cockpit.scene.traverse(collect)
 }
 

@@ -1,7 +1,51 @@
 import {cues} from './soundBank.js'
+import {parts} from './parts.js'
 
 const ramp=(x,a,b)=>Math.max(0,Math.min(1,(x-a)/(b-a)))
 const intake=new Set(['followers','valveTrain','ram','mechanical','twins'])
+
+// The rear-engined 1100 loses its engine cover at the opposite end.
+export function engineCover(v,profile,field,cam){
+  const mask=profile.rearEngine?parts.boot:parts.bonnet
+  if(!(v.condition?.missing&mask))return
+  const exposed=cam===0?.34:cam===1&&profile.rearEngine?.13:1
+  field.inlet*=1+.44*exposed
+  field.tone*=1+.51*exposed
+  field.vent*=1+.47*exposed
+}
+
+// Take up the clearance once as the differential swaps from reverse
+// torque to drive or back. Ignore oscillations around zero shaft load.
+export function drivelineSounds(s,v,inside){
+  const at=v.elapsed,clips=s.voices.clips
+  // At high refresh or in slow motion several renders can share a tick.
+  if(at===s.gearTime)return
+  const continuous=at>s.gearTime&&at-s.gearTime<.21
+  const force=v.shaftForce/v.spec.mass
+  const sign=force>.51?1:force<-.36?-1:0
+  if(!continuous){
+    s.torqueSide=sign
+    s.lastLash=at
+  }else if(!v.condition?.failure){
+    if(v.drive?.coupled!==s.coupled&&v.spec.driven==='4x4'&&v.speed>2){
+      s.hit(clips.catch,inside?.148:.082,v.drive.coupled?.77:1.04,.01,.09,s.engineBus,0)
+      s.lastLash=at
+    }
+    if(v.gear!==s.lastGear||v.clutch>.01||v.limiting){
+      s.torqueSide=0
+      s.lastLash=at
+    }else if(sign){
+      if(s.torqueSide===-sign&&at-s.lastLash>.39&&v.speed>9){
+        const gain=(inside?.091:.048)*(1+(v.condition?.gearbox||0))
+        s.hit(clips.loose,gain,sign===1?.83:1.13,.004,-.11,s.engineBus,0)
+        s.lastLash=at
+      }
+      s.torqueSide=sign
+    }
+  }
+  s.gearTime=at
+  s.coupled=v.drive?.coupled
+}
 
 // Match the differential input to the average tread speed on its two
 // outputs. A locked front axle must go quiet even while the car slides.
@@ -59,7 +103,9 @@ export function powertrain(sound,clips,start){
     const pipe=(hood?.58:interior?.79:1.04-.35*field.front)*field.pipe*(pickup?1.11:1)
       *(1+.72*(v.condition?.exhaust||0))
     const inlet=(hood?1.31:interior?.78:.47+.39*field.front)*field.inlet*(pickup&&!race?.72:1)
-    const volume=startFade*(1-.31*shift)*(.57+.36*load+.152*mid)
+    // The intake and tailpipe sum coherently at full throttle. Leave
+    // headroom there for the road while retaining the idle presence.
+    const volume=startFade*(1-.31*shift)*(.51+.192*load+.091*mid)*(1-.105*high*sport)
     for(const voice of engine){
       set(voice.rate,field.source*crank/voice.rpm,.018)
       set(voice.gain,weights[voice.name]*volume*(voice.air?inlet:pipe),voice.name==='followers'||voice.name==='valveTrain'?.012:.028)

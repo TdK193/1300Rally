@@ -1,4 +1,6 @@
 import {mix,smooth,clamp,seq,pi,outline,windowCorners} from '../dacia1300/extSurface.js'
+import {pillars as framePosts} from '../doors/trim.js'
+import {wheelTrim} from '../battle/sills.js'
 
 const across=[0,.036,.068,.084,.093,.1,.116,.16,.216,.33,.41,.511,.582,.641,.767,.817,.848,.872,.899,.91,.928,.953,.968,.984,.991,.996,.999,1]
 const both=a=>[...a.slice(1).reverse().map(v=>-v),...a]
@@ -11,6 +13,7 @@ const sideUV=s=>(_u,_t,[,y,z])=>[.5-s*z/4.8,y/1.132]
 const matAt=(m,s)=>m.side[(s+1)/2]
 const station=(z,p)=>p.crease(z)
 const baseAt=(z,p,arch)=>arch?p.archHeight(z):p.floor(z)
+export const papucInlet={span:.41,low:.421,high:.565}
 
 // Split panels in the sheet before triangulation. Both edges share an
 // analytic normal. The dark returns under the lid stay on the hinge.
@@ -77,15 +80,20 @@ export function pressDeck(b,part,m,p,end,skinsOnly=false){
       const x=s*(.033+i*.0188),a=edge+.038,z=edge+(p.eleven?.061:.107)
       b.rod(m.grille,[x,p.top(a,x)+.0005,a],[x,p.top(z,x)+.0005,z],.0035,6)
     }
-  }else if(!p.eleven){
-    b.box(m.grille,[0,p.sport?.7:.648,p.tail-.323],[1.317,.123,.628],.017)
   }
   if(skinsOnly)return
   // Body ends close against the outside edge of each rolled wing.
   const parting=front?p.eleven?.69:.727:p.eleven?.806:.776
   const panel=(u,y)=>[u*p.sideWidth(zEnd,y),y,zEnd]
   const paintEnd=(_a,_b,[x,y])=>[.5+x*.5,y]
-  b.grid(m.ends,front?row.slice().reverse():row,23,(u,t)=>panel(u,mix(p.floor(zEnd),parting,t)),paintEnd)
+  if(front&&p.pickup){
+    // The lower air inlet is a through-cut behind the removable moulding.
+    // Keep an entire station on either side, also on the compact pressing.
+    const {span,low,high}=papucInlet,facing=row.slice().reverse()
+    b.grid(m.ends,facing,seq(4,p.floor(zEnd),low),panel,paintEnd)
+    for(const s of [-1,1])b.grid(m.ends,facing.filter(u=>s*u>=span),seq(9,low,high),panel,paintEnd)
+    b.grid(m.ends,facing,seq(10,high,parting),panel,paintEnd)
+  }else b.grid(m.ends,front?row.slice().reverse():row,23,(u,t)=>panel(u,mix(p.floor(zEnd),parting,t)),paintEnd)
   const lip=(u,t)=>{
     const bottom=panel(u,parting),x=u*p.ledge(zEnd)
     const h=mix(parting,p.top(zEnd,x),t)
@@ -110,7 +118,10 @@ export function pressDeck(b,part,m,p,end,skinsOnly=false){
     b.line(m.seals,seq(80,-1,1).map(u=>[u*w,split(u*w)+.0012,zEnd-.0012]),.0021,5,97)
     for(const s of [-1,1])b.line(m.seals,[[s*w,split(w),zEnd-.001],[s*w,p.top(zEnd,w),zEnd-.001]],.0021,5,4)
   }else b.grid(m.ends,front?row.slice().reverse():row,12,lip,paintEnd)
-  if(!front||!p.shut&&!p.pickup)b.line(m.seals,seq(42,-.97,.97).map(u=>[u*w,p.top(zEnd,u*w)-.006,zEnd+.002*end]),.0028,5,49)
+  if(!front||!p.shut&&!p.pickup){
+    const edge=!front&&p.sport?part:b
+    edge.line(m.seals,seq(42,-.97,.97).map(u=>[u*w,p.top(zEnd,u*w)-.006,zEnd+.002*end]),.0028,5,49)
+  }
 }
 function wing(b,m,p,s,lo,hi,arch=false,lid=null){
   const pt=(z,y,d=0)=>[s*(p.sideWidth(z,y)+d),y,z]
@@ -136,7 +147,10 @@ function wing(b,m,p,s,lo,hi,arch=false,lid=null){
     lid.grid(skin,columns,seq(18),(z,t)=>pt(z,mix(p.shut+.0025,p.belt(z),t)),sideUV(s),normal)
     lid.grid(m.rubber,columns,1,(z,t)=>pt(z,p.shut+.0025+.004*t,-.021*t))
     b.line(m.seals,samples.map(z=>pt(z,p.shut+.0005,-.0015)),.0036,6,samples.length+9)
-  }else b.grid(skin,columns,rib,(z,t)=>pt(z,height(z,t)),sideUV(s),normal)
+  }else{
+    const sheet=b.doors&&hi>p.front[0]-.06&&lo<(p.eleven?.838:p.post[0]+.022)?b.doors.surface.bind(null,s):b.grid
+    sheet(skin,columns,rib,(z,t)=>pt(z,height(z,t)),sideUV(s),normal)
+  }
   if(!arch){
     b.grid(m.arch,samples,[0,.12,.43,.69,1],(z,t)=>{
       const kick=smooth((t-.17)/.81)*(.092+.043*smooth((Math.abs(z)-.618)/.196))
@@ -151,7 +165,10 @@ function wing(b,m,p,s,lo,hi,arch=false,lid=null){
   const inner=tub?.499:p.eleven?.394:.444
   const well=(z,t)=>{
     const y=yAt(z)
-    const crown=y+smooth((t-.05)/.67)*(tub?.072:.088+.068*(y-.31)/.32)
+    // The pickup tyre runs under the middle of the tub. Roll the last
+    // few centimetres down behind the strut rather than through its cup.
+    const rise=tub?.072:p.pickup?.111-.063*smooth((t-.41)/.57):.088+.068*(y-.31)/.32
+    const crown=y+smooth((t-.05)/.67)*rise
     return [s*mix(p.sideWidth(z,y),inner,t),p.raid?Math.min(crown,p.belt(z)-.034):crown,z]
   }
   b.grid(m.grille,samples,depths,well)
@@ -160,7 +177,9 @@ function wing(b,m,p,s,lo,hi,arch=false,lid=null){
     const [x,y]=well(z,t)
     return [mix(s*mix(p.sideWidth(z,p.floor(z)),inner,t),x,v),mix(p.floor(z)-.015,y,v),z]
   })
-  if(!p.raid&&(!m.classic||p.pickup)){
+  if(m.battle&&!p.raid){
+    wheelTrim(b,m,s,(lo+hi)*.5,p.arch(hi>0),p.sideWidth,p.floor,p.track)
+  }else if(!p.raid&&(!m.classic||p.pickup)){
     const y=p.pickup?.28:.222
     b.box(m.rubber,[s*p.track*.5,y,hi+.011],[.204,.251,.014],.006,[-.12,0,0])
     for(const i of [-1,0,1])b.cyl(m.trim,[s*(p.track*.5+.068*i),y+.061,hi+.021],.006,.007,'z',9)
@@ -185,10 +204,12 @@ function doorTrim(b,m,p,s){
     v.push(pos(...pairs.at(-1),.0014))
     b.line(m.seals,v,.0027,5,v.length+3)
   }
-  trace(joins)
+  if(!b.doors)trace(joins)
   // The trailing edge of the rear door follows the wheel arch.
-  if(p.eleven)trace([[post-.016,bottom],[.655,bottom],[.697,bottom+.034],[.724,.35],[.768,.466],[.808,.579],[.832,.69],[.833,.79],[end+.023,p.belt(end)]])
-  for(const z of p.door){
+  if(!b.doors&&p.eleven)trace([[post-.016,bottom],[.655,bottom],[.697,bottom+.034],[.724,.35],[.768,.466],[.808,.579],[.832,.69],[.833,.79],[end+.023,p.belt(end)]])
+  const fixed=b
+  for(const [i,z] of p.door.entries()){
+    const b=fixed.doors?.get(s,i)??fixed
     const y=p.handle,x=p.sideWidth(z,y+.016)
     const material=p.pickup?m.slats:m.chrome
     b.blob(m.grille,[s*(p.sideWidth(z,y)+.001),y,z],[.005,.023,.078])
@@ -215,6 +236,7 @@ function doorTrim(b,m,p,s){
 }
 
 export function sheet(b,m,p,hood,boot){
+  b.doors?.fit(p)
   pressDeck(b,hood,m,p,-1)
   if(!p.pickup)pressDeck(b,boot,m,p,1)
   const front=p.frontArch[0],back=p.rearArch[0],a=p.axle
@@ -229,7 +251,7 @@ export function sheet(b,m,p,hood,boot){
     wing(b,m,p,s,a-back,a+back,true)
     wing(b,m,p,s,a+back,p.tail)
     doorTrim(b,m,p,s)
-    b.grid(m.seat,seq(30,p.front[0],p.back[0]),2,(z,t)=>[
+    if(!b.doors)b.grid(m.seat,seq(30,p.front[0],p.back[0]),2,(z,t)=>[
       s*(p.ledge(z)-.014-.077*t),p.belt(z)-.412*t-.008,z])
   }
 }
@@ -245,8 +267,11 @@ export function glazing(b,m,p){
     const F=t=>tip(1,t)
     const windows=p.pickup?[[B,C]]:[[B,C],[D,E]]
     const pillars=p.pickup?[[A,B],[C,F]]:[[A,B],[C,D],[E,F]]
-    for(const [a,d] of pillars)b.grid(m.ivory,s>0?seq(8,1,0):8,16,(u,t)=>wall(mix(a(t),d(t),u),t))
-    for(const [a,d] of windows){
+    framePosts(b,m,s,wall,pillars,p.eleven?2:1,s>0)
+    const fixed=b
+    const door=i=>fixed.doors?.get(s,i)??fixed
+    for(const [i,[a,d]] of windows.entries()){
+      const b=door(i)
       for(const bank of [[0,.047],[.928,1]])b.grid(m.ivory,s>0?seq(13,1,0):13,bank,(u,t)=>wall(mix(a(t),d(t),u),t))
       const pane=(u,v,l)=>{
         const t=mix(.046,.929,v)
@@ -257,15 +282,16 @@ export function glazing(b,m,p){
       b.line(m.rubber,outline(pane,.068,.112,.002,5,12),p.pickup?.013:.0096,7,86,true)
       if(p.pickup)b.line(m.slats,outline(pane,.068,.112,.0095,5,12),.0029,5,86,true)
     }
-    b.line(m.slats,seq(37,B(0),p.pickup?C(0):E(0)).map(z=>wall(z,.041,.005)),.0046,6)
-    b.line(m.seals,seq(14).map(t=>wall(C(t)+.028,t,.002)),.0036,6)
+    door(0).line(m.slats,seq(18,B(0),C(0)+.022).map(z=>wall(z,.041,.005)),.0046,6)
+    if(!p.pickup)door(1).line(m.slats,seq(18,C(0)+.022,E(0)).map(z=>wall(z,.041,.005)),.0046,6)
+    door(0).line(m.seals,seq(14).map(t=>wall(C(t)+.028,t,.002)),.0036,6)
     b.line(m.arch,[...seq(13,0,.972).map(t=>wall(A(t),t,.002)),
       ...seq(26,A(1),F(1)-.047).map(z=>wall(z,1,.003)),
       ...seq(6,1,.912).map(t=>wall(F(t)-.049*smooth((t-.912)/.088),t,.003))],.0054,6,72)
     if(p.eleven){
       const x=t=>D(t)+.333-.055*t
-      b.line(m.chrome,seq(12,.045,.926).map(t=>wall(x(t),t,.003)),.0069,7)
-      b.line(m.seals,seq(12,.045,.926).map(t=>wall(x(t)+.009,t,.002)),.0047)
+      door(1).line(m.chrome,seq(12,.045,.926).map(t=>wall(x(t),t,.003)),.0069,7)
+      door(1).line(m.seals,seq(12,.045,.926).map(t=>wall(x(t)+.009,t,.002)),.0047)
       b.line(m.seals,seq(12).map(t=>wall(.887-.022*t,t,.001)),.003,5)
     }
 

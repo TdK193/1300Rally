@@ -50,7 +50,8 @@ const empty=[]
 export function propMotion(course){
   let previous=empty
   return (list=empty,moving=null)=>{
-    if(list!==previous){
+    const changed=list!==previous
+    if(changed){
       for(const event of previous)if(!list.includes(event)){
         const o=course.objects[event.id]
         if(o?.parts)transform(o,null)
@@ -65,5 +66,6 @@ export function propMotion(course){
       const o=course.objects[id]
       if(o?.parts)transform(o,b)
     }
+    return changed||!!moving?.size
   }
 }

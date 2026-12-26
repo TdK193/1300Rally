@@ -35,13 +35,13 @@ body[data-screen="home"] #footer {right:var(--edge);bottom:4.7vh}
 .entrant small {display:block;font:500 max(13px,.5em)/1.25 Barlow,sans-serif;margin-top:.32em;color:#fffdf4}
 .opening {
   position:absolute;bottom:12vh;left:0;right:0;height:var(--strip);
-  display:grid;grid-template-columns:repeat(4,1fr);align-items:stretch;gap:3px;
+  display:grid;grid-template-columns:1fr 1fr 1.15fr 1fr 1fr;align-items:stretch;gap:3px;
   pointer-events:auto;isolation:isolate
 }
 .opening button {
   --x:0;position:relative;display:flex;align-items:center;justify-content:flex-start;gap:.56em;
-  padding:0 1.2em;isolation:isolate;color:#fff9ed;
-  font:italic 800 clamp(18px,min(2.24vw,3.82vh),56px)/1 var(--display);
+  padding:0 .9em;isolation:isolate;color:#fff9ed;
+  font:italic 800 clamp(16px,min(1.95vw,3.82vh),56px)/1 var(--display);
   text-transform:uppercase;white-space:nowrap;letter-spacing:.008em;
   transition:color .15s,transform .15s
 }
@@ -54,6 +54,7 @@ body[data-screen="home"] #footer {right:var(--edge);bottom:4.7vh}
   box-shadow:inset .23em 0 var(--accent);transition:transform .15s cubic-bezier(.12,.75,.19,1)
 }
 .opening button.selected {--x:1;color:#13191c}
+.opening [data-act="battle"]:not(.selected) svg:first-child{color:#ffb333}
 .opening button:active {transform:translateY(2px)}
 .opening svg {width:.91em;height:.91em;stroke-width:1.85}
 .opening svg:last-child {width:.86em;height:.86em;margin-left:auto;color:var(--accent);opacity:0;transform:translateX(-.32em);transition:.17s}
@@ -67,22 +68,23 @@ body[data-screen="home"] #footer {right:var(--edge);bottom:4.7vh}
   .opening button{padding-inline:.88em}
 }
 @media(max-width:850px) {
-  .opening button{padding:0 .74em;gap:.4em;font-size:max(15px,2.4vw)}
+  .opening button{padding:0 .71em;gap:.4em;font-size:max(13px,2.08vw)}
   .opening button svg:last-child{display:none}
 }
 @media(max-height:550px) and (min-aspect-ratio:1.05/1) {
   .startLine {--strip:10vh}
   .entrant {bottom:27vh}
   body[data-screen="home"] #footer{bottom:3.3vh}
-  .opening button{font-size:3.9vh}
+  .opening button{font-size:min(2.14vw,3.9vh)}
 }
 @media(max-aspect-ratio:1.05/1) {
   body[data-screen="home"] #layer{background:linear-gradient(0deg,#06090cea,#080a0c9d 22%,transparent 43%,transparent 67%,#060c1185)}
   body[data-screen="home"] #cover{background-position:49% 50%}
   .startLine h1{width:min(53vw,40vh);top:6vh}
-  .opening{grid-template-columns:repeat(2,1fr);bottom:11vh;height:min(15vh,24vw)}
+  .opening{grid-template-columns:repeat(2,1fr);bottom:11vh;height:min(19vh,33vw)}
+  .opening [data-act="battle"]{grid-column:span 2}
   .opening button{padding:0 .86em;font-size:clamp(15px,min(4.5vw,3.4vh),32px)}
-  .entrant{bottom:calc(15vh + min(15vh,24vw));font-size:clamp(17px,3vw,26px)}
+  .entrant{bottom:calc(14vh + min(19vh,33vw));font-size:clamp(17px,3vw,26px)}
   body[data-screen=home] #footer{bottom:3.6vh}
   body[data-screen=home] #meta{top:5.7vh}
   body[data-screen=home] #meta .icon{width:clamp(27px,8vw,48px)}

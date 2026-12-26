@@ -9,7 +9,7 @@ export function audience(plan){
   return plan?.people.map(p=>{
     const a=plan.groups[p.group].nodes[p.home]
     return {x:a.x,y:a.y,z:a.z,node:p.home,yaw:p.yaw,look:0,speed:0,walked:0,alert:0,
-      next:0,route:null,wait:0,consider:0,escapes:0}
+      next:0,route:null,wait:0,consider:0,escapes:0,cheerAt:-30,shotAt:-30}
   })
 }
 
@@ -59,7 +59,7 @@ function reserve(group,crowd,id,a,goal=false){
 // A short flood through the group's walkable ground. Prefer a route at
 // right angles to the approaching car. A simple retreat along the verge
 // would leave the runner directly in the path of a broadside skid.
-function flee(group,crowd,who,car,urgent){
+function flee(group,crowd,who,car,urgent,cars){
   const a=crowd[who.id],nodes=group.nodes
   const from=new Int16Array(nodes.length).fill(-1)
   const cost=new Float32Array(nodes.length)
@@ -81,9 +81,10 @@ function flee(group,crowd,who,car,urgent){
       const cross=(b.x-car.x)*nz-(b.z-car.z)*nx
       const projection=clamp((b.x-car.x)*nx+(b.z-car.z)*nz,0,2.4+speed*2.15)
       const margin=Math.hypot(b.x-car.x-nx*projection,b.z-car.z-nz*projection)
+      const traffic=cars.length>1&&cars.some(other=>other!==car&&threat(other,b))
       const value=1.57*Math.min(6.6,margin)+.26*Math.min(6,cross*desired)+
         .74*Math.min(3.2,(b.x-a.x)*group.ox+(b.z-a.z)*group.oz)
-        -.66*d-.34*b.slope-(reserve(group,crowd,who.id,b,true)?4:0)
+        -.66*d-.34*b.slope-(reserve(group,crowd,who.id,b,true)?4:0)-(traffic?12:0)
       if(value>score){best=i;score=value}
     }
   }
@@ -102,7 +103,7 @@ function flee(group,crowd,who,car,urgent){
 // Last-resort sidestep on a sudden spin, landing or recovery. Project onto
 // the moving safety perimeter a little at a time instead of jumping to a
 // distant refuge. Rejoin a clear patch of ground once the car has passed.
-function stepAside(group,crowd,who,car,ground){
+function stepAside(group,crowd,who,car,ground,cars){
   const a=crowd[who.id],dx=a.x-car.x,dz=a.z-car.z
   const d=Math.hypot(dx,dz)
   let nx=d>.001?dx/d:group.ox,nz=d>.001?dz/d:group.oz
@@ -113,6 +114,24 @@ function stepAside(group,crowd,who,car,ground){
   const oldX=a.x,oldZ=a.z
   a.x=car.x+x*k
   a.z=car.z+z*k
+  if(cars.length>1&&cars.some(c=>sq(a,c)<personalSpace**2)){
+    // Two passing cars can pinch the route. A second radial correction
+    // may push the runner straight back into the first bumper. Move to
+    // the nearest exposed intersection of the overlapping perimeters.
+    const r=personalSpace+.025
+    let best=Infinity
+    for(let i=0;i<cars.length;i++)for(let j=i+1;j<cars.length;j++){
+      const u=cars[i],v=cars[j],d2=sq(u,v)
+      if(d2<1e-8||d2>4*r*r)continue
+      const h=Math.sqrt(r*r/d2-.25)
+      for(const sign of [-1,1]){
+        const q={x:(u.x+v.x)*.5+(v.z-u.z)*h*sign,z:(u.z+v.z)*.5-(v.x-u.x)*h*sign}
+        const cost=(q.x-oldX)**2+(q.z-oldZ)**2
+        if(cost>=best||cars.some(c=>sq(q,c)<personalSpace**2))continue
+        best=cost;a.x=q.x;a.z=q.z
+      }
+    }
+  }
   a.y=ground(a.x,a.z)
   a.walked+=Math.hypot(a.x-oldX,a.z-oldZ)
   a.speed=Math.max(4.5,a.speed)
@@ -157,22 +176,35 @@ function run(group,a,who,car,dt){
 
 // Run on the car's fixed 120 Hz clock. Only the small mutable set of
 // poses is copied into replay checkpoints, never the navigation grid.
-export function scatter(v,dt){
+export function scatter(v,dt,vehicles){
   if(!v.audience)return
-  const crowd=v.audience,plan=v.course.crowd,car=approach(v)
-  const range=Math.max(24,18+car.speed*1.55)
+  const crowd=v.audience,plan=v.course.crowd,time=v.elapsed??0
+  const cars=vehicles?vehicles.map(approach):[approach(v)]
+  let range=24
+  for(const car of cars)range=Math.max(range,18+car.speed*1.55)
   for(const group of plan.groups){
-    const distance=sq(car,group),far=distance>range*range
+    let closest=cars[0],distance=sq(closest,group)
+    for(let i=1;i<cars.length;i++){
+      const d=sq(cars[i],group)
+      if(d<distance){closest=cars[i];distance=d}
+    }
+    const far=distance>range*range
     if(distance>82**2&&far&&!group.ids.some(i=>crowd[i].alert||crowd[i].route||crowd[i].speed||crowd[i].look))continue
     for(const id of group.ids){
       const a=crowd[id],who=plan.people[id]
       if(far&&!a.alert&&!a.route&&!a.speed&&distance>82**2&&!a.look)continue
       a.consider=Math.max(0,a.consider-dt)
       a.wait=Math.max(0,a.wait-dt)
-      const danger=!far&&threat(car,a)
+      // Move a spectator once per tick. The driver who runs wide can be
+      // several positions back in an otherwise clean pack.
+      let car=closest,danger=!far&&threat(car,a)
+      if(!far&&cars.length>1)for(const other of cars){
+        if(other===closest||!threat(other,a))continue
+        if(!danger||sq(other,a)<sq(car,a)){danger=true;car=other}
+      }
       const near=sq(a,car)<5.6**2
       if(danger&&!a.consider&&(!a.route||threat(car,group.nodes[a.route.at(-1)]))){
-        if(!flee(group,crowd,who,car,near))a.consider=.13
+        if(!flee(group,crowd,who,car,near,cars))a.consider=.13
       }
       if(a.route&&(near||!a.wait))run(group,a,who,car,dt)
       else{
@@ -183,10 +215,21 @@ export function scatter(v,dt){
           a.yaw+=clamp(turn(a.yaw,watch),-4.3*dt,4.3*dt)
         }
       }
-      if(sq(car,a)<personalSpace**2)stepAside(group,crowd,who,car,v.course.ground)
+      if(sq(car,a)<personalSpace**2)stepAside(group,crowd,who,car,v.course.ground,cars)
+      if(!far&&cars.length>1)for(const other of cars){
+        if(other!==car&&sq(other,a)<personalSpace**2)stepAside(group,crowd,who,other,v.course.ground,cars)
+      }
       const looking=distance<80**2&&a.speed<3
       const goal=looking?clamp(turn(a.yaw,Math.atan2(car.x-a.x,car.z-a.z)),-1.69,1.69):0
       a.look+=clamp(goal-a.look,-3.9*dt,3.9*dt)
+      // These timestamps belong to the simulation. A reflected view,
+      // slow motion or a second lap must not fire off extra reactions.
+      if(!looking||a.route||danger||a.alert||car.speed<3.3)continue
+      const dx=a.x-car.x,dz=a.z-car.z,lead=dx*car.nx+dz*car.nz
+      if(lead<=0||Math.abs(car.y-a.y)>5.5)continue
+      if(id===group.ids[0]&&time-a.cheerAt>6&&sq(a,car)<Math.min(32,10+car.speed*.72)**2)a.cheerAt=time
+      if(who.role==='camera'&&time-a.shotAt>1.55&&Math.abs(goal-a.look)<.42&&Math.abs(a.look)<1.17&&
+        lead<6.2+who.step*9.5&&sq(a,car)<21**2)a.shotAt=time
     }
   }
 }

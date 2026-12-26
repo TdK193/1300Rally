@@ -14,16 +14,34 @@ export function shutterTime(speed,dt,strength=1){
   return Math.min(2.4,.0128*strength*t/dt)
 }
 
-// The world and car move in different spaces. Keep the vehicle silhouette
+const rivalCount=5
+// The world and cars move in different spaces. Keep each vehicle silhouette
 // sharp, including its mirrors, and let road pixels pass beneath the sills.
 export const containsCar=/*glsl*/`
   uniform bool activeHistory,seeCar;
   uniform mat4 worldPrevious,bodyPrevious,eyeToBody;
   uniform vec4 bodyBounds;
+  uniform int fieldSize;
+  uniform vec4 fieldBounds[${rivalCount}],fieldCentre[${rivalCount}];
+  uniform mat4 eyeToField[${rivalCount}],fieldPrevious[${rivalCount}];
+  bool insideBody(vec3 loc,vec4 bounds){
+    return loc.y>.036&&loc.y<bounds.y&&loc.z>bounds.z&&loc.z<bounds.w&&abs(loc.x)<bounds.x;
+  }
   bool carAt(vec4 p){
     if(!seeCar||p.z< -85.)return false;
-    vec3 loc=(eyeToBody*p).xyz;
-    return loc.y>.036&&loc.y<bodyBounds.y&&loc.z>bodyBounds.z&&loc.z<bodyBounds.w&&abs(loc.x)<bodyBounds.x;
+    return insideBody((eyeToBody*p).xyz,bodyBounds);
+  }
+  // Use eye-space spheres to reject most fragments before testing the
+  // oriented body. Neither the tarmac nor gaps between cars should stick.
+  int rivalAt(vec4 p){
+    if(fieldSize==0||p.z< -130.)return -1;
+    for(int i=0;i<${rivalCount};i++){
+      if(i>=fieldSize)break;
+      vec3 d=p.xyz-fieldCentre[i].xyz;
+      if(dot(d,d)>fieldCentre[i].w)continue;
+      if(insideBody((eyeToField[i]*p).xyz,fieldBounds[i]))return i;
+    }
+    return -1;
   }
 `
 
@@ -49,7 +67,12 @@ export const temporal=containsCar+/*glsl*/`
       gl_FragColor=vec4(current,z);return;
     }
     vec4 p=vec4(ray(uv0)*z,1.);
-    vec4 clip=carAt(p)?bodyPrevious*p:worldPrevious*p;
+    int rival=rivalAt(p);
+    vec4 clip;
+    if(rival>=0){
+      clip=fieldPrevious[rival]*p;
+      if(clip.w<=0.){gl_FragColor=vec4(current,z);return;}
+    }else clip=carAt(p)?bodyPrevious*p:worldPrevious*p;
     vec2 st=.5+.5*clip.xy/max(.01,clip.w);
     vec4 prior=texture2D(history,st);
     float gap=abs(prior.a-clip.w);
@@ -81,6 +104,7 @@ export const temporal=containsCar+/*glsl*/`
     vec3 safe=clamp(historyColour,lo,hi);
     float novelty=abs(luma(historyColour-safe));
     float keep=mix(.76,.52,smoothstep(.35,12.,velocity))*depthTrust;
+    if(rival>=0)keep*=.81;
     keep*=1.-.84*smoothstep(.013,.18,novelty);
     // At fractional input resolution compensate for the wider bilinear
     // footprint, still bounded by current-frame colours at silhouettes.
@@ -91,16 +115,20 @@ export const temporal=containsCar+/*glsl*/`
   }`
 
 const matrix=()=>({value:new T.Matrix4()})
+const field=Type=>({value:Array.from({length:rivalCount},()=>new Type())})
 const buffer=()=>new T.WebGLRenderTarget(1,1,{depthBuffer:false,type:T.HalfFloatType})
 export class FrameHistory {
   constructor(){
     this.uniforms={history:{value:null},worldPrevious:matrix(),bodyPrevious:matrix(),eyeToBody:matrix(),
+      fieldSize:{value:0},fieldBounds:field(T.Vector4),fieldCentre:field(T.Vector4),
+      fieldPrevious:field(T.Matrix4),eyeToField:field(T.Matrix4),
       shutterJitter:{value:new T.Vector2()},activeHistory:{value:false},seeCar:{value:false},
       bodyBounds:{value:new T.Vector4()},reconstruction:{value:0}}
     this.before=buffer()
     this.after=buffer()
     this.basis=new T.Matrix4()
     this.body=new T.Matrix4()
+    this.previousRivals=Array.from({length:rivalCount},()=>({body:new T.Matrix4(),root:null}))
     this.lens=new T.Matrix4()
     this.position=new T.Vector3()
     this.orientation=new T.Quaternion()
@@ -109,12 +137,39 @@ export class FrameHistory {
     this.shiftY=0
     this.mode=-1
   }
-  start(camera,mode,width,height,car,reset=false,sourceWidth=width,sourceHeight=height,motion=1){
+  trackRivals(camera,rivals){
+    const u=this.uniforms
+    let count=0
+    for(let i=0;i<rivalCount;i++){
+      const old=this.previousRivals[i],root=rivals?.[i]?.root
+      if(!root?.visible||root.position.distanceToSquared(camera.position)>130*130){
+        old.root=null
+        continue
+      }
+      root.updateWorldMatrix(true,false)
+      const box=u.fieldBounds.value[count]
+      if(root.userData.shutterBounds)box.copy(root.userData.shutterBounds)
+      else box.set(.98,1.63,-2.36,2.43)
+      const eye=u.eyeToField.value[count].copy(root.matrixWorld).invert().multiply(camera.matrixWorld)
+      const center=u.fieldCentre.value[count].set(0,.5*box.y,.5*(box.z+box.w),1)
+      center.applyMatrix4(root.matrixWorld).applyMatrix4(camera.matrixWorldInverse)
+      center.w=box.x**2+.25*box.y**2+.25*(box.w-box.z)**2
+      const previous=u.fieldPrevious.value[count++]
+      if(old.root===root&&u.activeHistory.value){
+        previous.multiplyMatrices(this.basis,old.body).multiply(eye)
+      }else previous.makeScale(0,0,0).elements[15]=0
+      old.root=root
+      old.body.copy(root.matrixWorld)
+    }
+    u.fieldSize.value=count
+  }
+  start(camera,mode,width,height,car,reset=false,sourceWidth=width,sourceHeight=height,motion=1,rivals=null){
     const u=this.uniforms
     camera.updateMatrixWorld()
     const continuous=!reset&&car===this.lastCar&&mode===this.mode&&this.before.width===width&&this.before.height===height&&
       camera.position.distanceToSquared(this.position)<12&&Math.abs(camera.quaternion.dot(this.orientation))>.993
     u.activeHistory.value=continuous
+    this.trackRivals(camera,rivals)
     u.seeCar.value=!!car
     if(car?.userData.shutterBounds)u.bodyBounds.value.copy(car.userData.shutterBounds)
     else u.bodyBounds.value.set(.926,1.53,-2.21,2.31)

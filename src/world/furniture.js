@@ -37,7 +37,8 @@ function signTexture(track) {
       });
       plate(6+i,blue,c=>{
         c.strokeStyle=white;c.lineWidth=8;c.strokeRect(10,10,492,236);
-        text(c,i?'Păltiniș':'Bâlea Lac',255,137,94,white);
+        const village=track.id==='transalpina'?(i?'Rânca':'Transalpina'):i?'Păltiniș':'Bâlea Lac';
+        text(c,village,255,137,94,white);
       });
     }
     plate(8,'transparent',c=>{
@@ -61,8 +62,9 @@ function signTexture(track) {
     });
     for(const [i,tile] of altitudeTiles.entries())plate(tile,white,c=>{
       c.fillStyle=red;c.fillRect(0,0,512,78);
-      c.save();c.scale(2.4,1);text(c,'7C',107,44,68,white);
-      text(c,1800+i*50,107,147,83);text(c,'m',107,220,53);c.restore();
+      const pass=track.id==='transalpina';
+      c.save();c.scale(2.4,1);text(c,pass?'67C':'7C',107,44,68,white);
+      text(c,(pass?1600:1800)+i*50,107,147,83);text(c,'m',107,220,53);c.restore();
     });
     for(let i=0;i<2;i++)plate(12+i,white,c=>{
       c.fillStyle=red;c.fillRect(0,0,512,75);
@@ -132,8 +134,9 @@ export function makeFurniture(w) {
     sign.put(p,half+1.04,1.44,.65,.82,12+i);
   }
   makeBarriers(w);
-  if(alpine){
+  if(alpine||w.pass){
     sign.put(track.sample(48),half+1.5,2.04,2.3,.77,6);
+    if(w.pass)sign.put(track.sample(-55),half+1.54,1.92,1.86,.75,7);
     if(track.gallery){
       const p=track.sample(track.gallery[0]-38);
       sign.put(p,half+1.31,1.52,.88,.88,9);
@@ -144,14 +147,14 @@ export function makeFurniture(w) {
       if(track.gallery&&s>track.gallery[0]-1&&s<track.gallery[1]+1)continue;
       const p=track.sample(s);
       // Red snow poles mark the cut even above the tree line.
-      const edge=-valleySide(s)*(half+.99);
+      const edge=w.pass?-(half+1.47):-valleySide(s)*(half+.99);
       m.active=w.course?.post(point(p,edge),.046,1.89,'post',6,151);
       m.box(point(p,edge,.84),.067,2,.067,p.heading,0xc4bda9);
       m.box(point(p,edge,1.68),.07,.42,.07,p.heading,0xb32818);
       m.active=null;
     }
     for(const [i,tile] of altitudeTiles.entries()){
-      const altitude=1800+50*i;
+      const altitude=(w.pass?1600:1800)+50*i;
       const p=track.points.find(a=>a.y+track.startAltitude>altitude);
       if(!p) continue;
       const d=half+.93;
@@ -159,6 +162,7 @@ export function makeFurniture(w) {
       m.box(point(p,d,.35),.47,1.12,.33,p.heading,0xdedbc8);
       m.box(point(p,d,.84),.475,.19,.34,p.heading,0xae3020);
       sign.put(p,d,.55,.457,.76,tile,false,-.181);
+      m.active=null;
     }
   } else if(w.steppe){
     sign.put(track.sample(48),half+1.77,1.81,2.34,.81,4);

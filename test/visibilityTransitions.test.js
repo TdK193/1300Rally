@@ -94,5 +94,8 @@ test('lamp and canopy material hooks share one directional shadow fade, excludin
   assert.equal(shader.fragmentShader.split('float nearShade').length,2)
   const garage={uniforms:{},fragmentShader:T.ShaderLib.lambert.fragmentShader}
   shadeWindow(garage,{...w,track:{layby:true}})
-  assert.equal(garage.fragmentShader,T.ShaderLib.lambert.fragmentShader)
+  // The workshop uses the area light filter with a stationary shadow map.
+  assert.match(garage.fragmentShader,/#define getShadow filterSun/)
+  assert.doesNotMatch(garage.fragmentShader,/nearShade|STAGE_SHADOW/)
+  assert.equal(garage.uniforms.shadowCentre,undefined)
 })

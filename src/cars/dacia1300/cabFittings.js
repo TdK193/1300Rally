@@ -390,7 +390,10 @@ export function dashboard(shell, m) {
       const [y, z, drop = 0] = profile[j]
       const fold = ribbed ? (.5+.5*Math.cos(Math.PI*2*(u*43+.066*Math.sin(52*u)+.07*v)))**5 : 0
       const padding = ribbed ? Math.sin(Math.PI * v)*(.005-.012*fold) : 0
-      return [x, y - drop * shoulder(x) - fold*.005*v*v, z + padding]
+      // Die the rib into the binding at both seams. Dropping the top
+      // vertices left narrow openings onto bright sky behind the fascia.
+      const crease=fold*.005*v*Math.sin(Math.PI*v)
+      return [x, y - drop * shoulder(x) - crease, z + padding]
     })
   }
   fascia(m.black, [[-.68, -.772], [-.435, -.776], [-.414, -.783], [-.396, -.756], [-.367, -.754]])

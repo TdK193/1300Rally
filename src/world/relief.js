@@ -37,6 +37,7 @@ export function mountainSampler(buffer){
   }
 }
 const urls={
+  transalpina:['/topography/transalpina.bin','/topography/transalpina-land.bin','/topography/transalpina-ridges.bin'],
   balea:['/topography/balea.bin','/topography/balea-land.bin','/topography/balea-relief.bin'],
   apuseni:['/topography/apuseni.bin','/topography/apuseni-land.bin'],
   bicaz:['/topography/bicaz.bin','/topography/bicaz-land.bin'],
@@ -54,7 +55,8 @@ export async function loadRange(track){
     const survey=rangeSampler(raw,track.startAltitude)
     if(cover.byteLength!==640*640*2)throw Error('Missing ground cover')
     survey.land=new Uint8Array(cover)
-    if(correction)survey.incise=mountainSampler(correction)
+    if(track.id==='transalpina')survey.ridges=correction
+    else if(correction)survey.incise=mountainSampler(correction)
     cache.set(track.id,survey)
   }
   return cache.get(track.id)

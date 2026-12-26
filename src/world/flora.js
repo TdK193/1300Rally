@@ -2,10 +2,11 @@ import * as T from 'three';
 import {receiveLamps} from './lamps.js';
 import {makeWoodland} from './woodland.js';
 import {plantBatch} from './plantVisibility.js';
+import {Slipstream,bendShoots} from './slipstream.js'
 import {shadeCanopy} from './canopy.js';
 import {makeStone} from './stone.js';
 import {vergePlants,hayFields,stubble} from './meadow.js';
-import {Instances, clamp, color, geometry, noise, point, random, TAU} from './core.js';
+import {Instances, clamp, color, geometry, noise, point, random, smooth, TAU} from './core.js';
 
 function leafMaterial(w,map){
   const m=new T.MeshLambertMaterial({map,alphaTest:.39,alphaToCoverage:true,side:T.DoubleSide,vertexColors:true});
@@ -13,6 +14,7 @@ function leafMaterial(w,map){
   m.onBeforeCompile=shader=>{
     shadeCanopy(shader,w,.85);
     receiveLamps(shader,w,.86);
+    bendShoots(shader,w)
     shader.fragmentShader=shader.fragmentShader.replace('#include <normal_fragment_begin>',`
       #include <normal_fragment_begin>
       normal=normalize(mix((viewMatrix*vec4(0.,1.,0.,0.)).xyz,normal,.23));
@@ -53,6 +55,53 @@ function outcrop(steps,seed){
   return g;
 }
 
+// Loose stone collects in small fans running down the fall line. Use a
+// separate seed so changes high on the ridge leave the valley untouched.
+function talus(w,mat){
+  const r=random(57912),track=w.track
+  const half=track.width*.5
+  const chips=plantBatch(w,outcrop(2,67),mat,379,102,{
+    cast:true,taper:'transformed*=stemCover;'
+  })
+  for(let s=2070;s<track.length+136;s+=5+12*r()){
+    const side=r()<.61?-1:1,band=noise(s*.012,side*27)
+    if(band<.23||r()>smooth(2010,2470,s))continue
+    const p=track.sample(s)
+    const groups=Math.round(1+band*3)
+    for(let i=0;i<groups;i++){
+      const start=point(p,side*(half+4+93*r()**1.5),0,29*(r()-.5))
+      const {x,z}=start,ground=w.ground
+      const dx=ground(x-3,z)-ground(x+3,z),dz=ground(x,z-3)-ground(x,z+3)
+      const slope=Math.hypot(dx,dz)/6
+      if(slope<.036||slope>1.17)continue
+      const angle=Math.atan2(dx,dz)+.51*(r()-.5)
+      const a=Math.sin(angle),b=Math.cos(angle)
+      const span=9+r()**2*53,count=10+span*(.57+1.57*r())
+      const split=2.1+r()*6.25,scale=.48+.64*r()
+      const hue=r()<.77?0xebe9da:0xa39d85
+      for(let j=0;j<count;j++){
+        const k=r(),u=span*(k-.5)
+        const v=split*(.25+k)*((r()+r()+r())*.667-1)+1.4*Math.sin(u*.39)
+        const px=x+a*u+b*v,pz=z+b*u-a*v
+        const size=(.083+.78*r()**3)*scale*(1.17-.52*k)
+        const clearance=w.nearest(px,pz).d-half
+        if(clearance<2.1+size*1.38||w.plots.clear(px,pz,size+1))continue
+        const y=ground(px,pz),h=size*(.35+.47*r()),deep=size*(.51+.46*r())
+        const elevation=y-h*(.14+.26*r()+.23*slope)
+        const yaw=angle+(r()-.5)*1.69
+        const tint=color(hue,1.24+1.49*r())
+        if(!chips.add(px,elevation,pz,r()*.31,r()<.5?yaw:yaw+Math.PI,(r()-.5)*.49,
+          size,h,deep,tint))continue
+        if(!w.course||h<.094)continue
+        w.course.stone.addStone(px,elevation,pz,size,h,deep,yaw)
+        const rise=elevation+h-y
+        if(rise>.39)w.course.post({x:px,y:y-.06,z:pz},.8*deep,.06+rise,'rock')
+      }
+    }
+  }
+  chips.finish()
+}
+
 function rocks(w) {
   const rand=w.rand;
   const mat=new T.MeshLambertMaterial({
@@ -62,6 +111,7 @@ function rocks(w) {
   });
   mat.onBeforeCompile=shader=>{
     receiveLamps(shader,w,.8);
+    if(w.pass)shadeCanopy(shader,w,.78);
     // World-space projections keep the scan at a constant scale across blocks
     // and prevent stretching over the horizontal shelves and vertical walls.
     shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',`
@@ -82,6 +132,7 @@ function rocks(w) {
       normal=normalize(normal+mat3(viewMatrix)*(relief-axis*dot(relief,axis))*normalScale.x);
     `);
   };
+  if(w.pass)return talus(w,mat)
   const big=new Instances(w,outcrop(4,27),mat,660,135,true);
   const close=new Instances(w,outcrop(8,43),mat,375,84,true);
   const small=new Instances(w,outcrop(2,12),mat,113,76,false);
@@ -150,8 +201,9 @@ function bentGrasses(w){
   }
   const g=geometry(pos,idx,col);
   const mat=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide});
+  mat.onBeforeCompile=shader=>bendShoots(shader,w)
   const tufts=plantBatch(w,g,mat,33,21);
-  for(let s=-14;s<track.length+12;s+=forest?.49:.34){
+  for(let s=track.circuit?0:-14;s<track.length+(track.circuit?0:12);s+=forest?.49:.34){
     const p=track.sample(s);
     for(const side of [-1,1]){
       const density=noise(s*.13,side);
@@ -159,6 +211,7 @@ function bentGrasses(w){
       const verge=r();
       if(track.gallery&&s>track.gallery[0]-1&&s<track.gallery[1]+1)continue;
       const q=point(p,(track.width/2+.77+verge*1.81)*side,0,r()*.58);
+      if(track.circuit&&w.plots.apron(q.x,q.z)>.65)continue;
       const h=w.ground(q.x,q.z),v=(.18+r()*.34)*(.58+density)*(.75+verge*.55);
       const dry=noise(s*.24,side*3)+.21*r()>.61;
       const tint=color(w.gorge?(dry?0x9ba842:0x779544):dry?(alpine?0xc6a561:0xd5b869):(forest?0x849044:0xa4a958),.73+r()*.64);
@@ -169,8 +222,9 @@ function bentGrasses(w){
 }
 
 export function makeFlora(w) {
+  w.wake=new Slipstream(w.climate)
   if(w.stones)makeStone(w);
-  else rocks(w);
+  if(!w.stones||w.pass)rocks(w);
   vergePlants(w);
   if(w.hamlet)hayFields(w);
   if(w.steppe)stubble(w);
@@ -286,29 +340,33 @@ function undergrowth(w){
   const ferns=plantBatch(w,cluster('fern'),fernMat,64,39);
   const shade=rootShadows(w);
   const half=track.width*.5;
-  for(let s=-22;s<track.length+23;s+=w.steppe?1.32:w.gorge?.593:forest?1.01:.95){
+  for(let s=track.circuit?0:-22;s<track.length+(track.circuit?0:23);s+=w.steppe?1.32:w.gorge?.593:forest?1.01:.95){
     const p=track.sample(s);
     for(const k of [-1,1]){
       const colony=noise(s*.1,k*3);
       if(colony<.15||r()>.25+colony)continue;
-      const f=r()<(w.steppe?.045:w.gorge?.81:forest?.73:alpine?.024:.41);
+      const high=w.pass?smooth(47,114,p.y):0;
+      const f=r()<(w.steppe?.045:w.gorge?.81:forest?.73:alpine?.024:.41-.38*high);
       const lateral=half+1.57+r()**1.67*(forest?5.36:alpine?3.9:4.7);
       if(track.gallery&&s>track.gallery[0]-2&&s<track.gallery[1]+2&&lateral<6.82)continue;
       const warmth=clamp(noise(s*.061,k*3.4)*1.06+r()*.39-.27);
       const rust=!w.gorge&&warmth>.67;
       const tint=w.gorge?new T.Color().setRGB(.76+warmth*.56,1.56-.41*warmth,.72-.27*warmth):rust?new T.Color().setRGB(2.48,1.06-.65*warmth,.26)
         :new T.Color().setRGB(.94+warmth*1.42,1.42-warmth*.46,.8-warmth*.62);
-      const size=(.48+colony*.64+r()*.31)*(w.steppe?.57:alpine?.52:forest?1.07:.96);
+      const size=(.48+colony*.64+r()*.31)*(w.steppe?.57:alpine?.52:forest?1.07:.96-.31*high);
       const count=2+Math.floor(colony*5);
       for(let i=0;i<count;i++){
-        const q=point(p,k*(lateral+r()*1.12-.56),0,r()*2.94-1.47);
+        const d=lateral+r()*1.12-.56;
+        const q=point(p,k*d,0,r()*2.94-1.47);
+        if(track.circuit&&w.plots.apron(q.x,q.z)>.37)continue;
         const h=w.ground(q.x,q.z),v=(.54+r()*.72)*size*(f?1.18:1);
-        const breadth=v*(.82+r()*.45),angle=r()*TAU;
+        const breadth=Math.min(v*(.82+r()*.45),track.circuit?.8*(d-half):Infinity),angle=r()*TAU;
         const rx=r()*.27-.13,rz=r()*.25-.12,tone=.71+r()*.77;
         const grade=Math.hypot(w.ground(q.x+.52,q.z)-h,w.ground(q.x,q.z+.52)-h);
         if(grade>.46)continue;
         (f?ferns:herbs).add(q.x,h-(.075+.31*grade)*v,q.z,rx,angle,rz,
           breadth,v,breadth,tint.clone().multiplyScalar(tone));
+        if(v>.73&&d<half+5.4)w.course?.brush?.(q.x,q.z,h,h+v*(.76-.31*grade),breadth*.47,false);
         if(v>.41){
           const spread=breadth*(f?1.31:1.04);
           shade.add(q.x,h+.019,q.z,0,angle,0,spread,1,spread,null,.5);

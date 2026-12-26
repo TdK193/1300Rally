@@ -7,7 +7,8 @@ import {random} from './noise.js'
 export class Drizzle {
   constructor(scene,climate,showcase=false,track){
     this.showcase=showcase
-    const n=this.count=Math.floor((showcase?29800:8700)*(.36+.64*climate.rain))
+    const n=this.count=Math.floor((showcase?29800:8700)*(climate.dynamic?1:.36+.64*climate.rain))
+    this.profile=climate
     const r=random(3157)
     const g=new T.InstancedBufferGeometry()
     g.setAttribute('position',new T.Float32BufferAttribute([-1,0,0,1,0,0,-1,1,0,1,1,0],3))
@@ -22,7 +23,7 @@ export class Drizzle {
     this.uniforms={
       spanGallery:{value:span},galleryAxis:{value:axis},
       time:{value:0},screen:{value:new T.Vector2()},
-      wind:{value:climate.wind},shutter:{value:showcase?.015:.016},
+      wind:{value:climate.wind},transport:{value:0},shutter:{value:showcase?.015:.016},
       strength:{value:climate.rain},travel:{value:new T.Vector3()},pan:{value:new T.Vector3()},lightGain:{value:showcase?1.52:1.04},
       lamp:{value:new T.Matrix4()},lit:{value:1},head:{value:new T.Vector3(.55,.617,-2.035)},
       beams:{value:new T.Vector2(1,1)}
@@ -32,7 +33,7 @@ export class Drizzle {
       vertexShader:`
         attribute vec4 drop;
         uniform vec2 screen;
-        uniform float time,wind,strength,shutter,lit,lightGain;
+        uniform float time,wind,transport,strength,shutter,lit,lightGain;
         uniform vec3 travel,pan,head;
         uniform vec2 beams;
         uniform vec4 spanGallery;
@@ -45,7 +46,9 @@ export class Drizzle {
           vec3 fall=vec3(wind*(.78+drop.z*.27),-5.3-drop.w*4.9,.37);
           vec3 phase=vec3(1.7*sin(time*.78),0.,1.4*cos(time*.64));
           vec3 span=vec3(27.,13.,27.);
-          vec3 p=mod(drop.xyz*span+fall*t+phase-cameraPosition,span)-span*.5+cameraPosition;
+          vec3 shift=fall*t;
+          shift.x=(transport+wind*drop.x*.74)*(.78+drop.z*.27);
+          vec3 p=mod(drop.xyz*span+shift+phase-cameraPosition,span)-span*.5+cameraPosition;
           vec2 offset=p.xz-spanGallery.xy;
           float along=dot(offset,galleryAxis);
           float across=dot(offset,vec2(-galleryAxis.y,galleryAxis.x));
@@ -99,6 +102,18 @@ export class Drizzle {
     this.clock=vehicle?.wiper?.clock??(this.clock??0)+dt
     this.shutter??=u.shutter.value
     u.time.value=this.clock+(ray?.time||0)
+    const conditions=vehicle?.climate
+    u.transport.value=u.time.value*u.wind.value
+    if(this.profile.dynamic&&conditions?.plan){
+      const {rain,wind,drift}=conditions
+      u.strength.value=rain
+      u.wind.value=wind
+      // Wind is a velocity. Integrate it before wrapping the rain volume
+      // or even a tiny gust will teleport every drop several seconds in.
+      u.transport.value=drift+(u.time.value-vehicle.elapsed)*this.profile.wind
+      this.mesh.geometry.instanceCount=Math.floor(this.mesh.geometry.instanceCount*Math.sqrt(rain))
+      this.mesh.visible=rain>.00001
+    }
     u.shutter.value=ray ? .0015 : this.shutter
     renderer.getDrawingBufferSize(u.screen.value)
     u.travel.value.set(vehicle?.v||0,0,-(vehicle?.u||0)).applyQuaternion(car.quaternion)

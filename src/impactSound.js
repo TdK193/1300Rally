@@ -1,4 +1,5 @@
 import {clamp} from './stages.js'
+import {parts} from './battle/breakage.js'
 
 // Each side has a leading water entry. A wave thrown by the other side
 // can arrive a few ticks later. Use the same history on low frame rates and
@@ -21,7 +22,7 @@ export function splashSounds(s,v,inside,mic){
     }
     if(k<shadow*.86)continue
     first??=h.at
-    const pan=h.side*(mic?.11:inside?.49:.56)
+    const pan=h.side*(mic?.11:inside?.49:.56)*(s.field?.across??1)
     const delay=h.at-first,level=(inside?.69:1)*(.13+.69*k)/(1+shadow*1.1)
     const plunge=-h.vy>3.7&&k>.81&&shadow<.36
     const clip=plunge?clips.plunge:k>.56?clips.slap:clips.runback
@@ -38,7 +39,50 @@ export function contactSounds(s,v,inside,mic){
   const c=v.condition
   if(!c)return
   const clips=s.voices?.clips
-  const panScale=mic?.12:inside?.72:.58
+  const panScale=(mic?.12:inside?.72:.58)*(s.field?.across??1)
+  const continuous=v.elapsed>s.lastPanelTime&&v.elapsed-s.lastPanelTime<.2
+  const missing=c.missing||0,tail=c.tail
+  let broken=0
+  if(c.corners)for(let i=0;i<4;i++)if(c.corners[i].pane>.61)broken|=1<<i
+  if(c.rearScreen>.61)broken|=16
+  if(c.leftQuarter>.61)broken|=32
+  if(c.rightQuarter>.61)broken|=64
+  if(clips&&continuous){
+    const shattered=broken&~s.lastGlass
+    if(shattered){
+      const side=Number(!!(shattered&76))-Number(!!(shattered&35))
+      const pan=side*panScale
+      const tune=shattered&16?.87:shattered&96?1.39:shattered&10?1.21:1.08
+      s.hit(clips.glass,shattered&96?.36:.46,tune+.043*side,.009,pan,s.roadBus,0)
+      s.hit(clips.glassTail,inside?.39:.24,1.01-.075*side,.054,pan*.68,s.roadBus,0)
+    }
+    if(tail?.hit>s.lastPipe&&v.elapsed-s.pipeAt>.117){
+      s.hit(clips.ring,.12+.17*tail.scrape,1.29,.004,tail.x*panScale)
+      s.pipeAt=v.elapsed
+    }
+    // FieldAudio handles all six cars on the circuit.
+    const lost=missing&~s.lastMissing
+    if(lost&&!v.spec?.battle){
+      const pitch=lost&(parts.bonnet|parts.boot)?.81:1.04
+      s.hit(clips.bolt,.49,pitch,.024)
+      if(!c.panels?.some(b=>b.knocks&&(lost&b.bit)))s.hit(clips.ring,.31,pitch,.147)
+    }
+  }else if(!continuous)s.pipeAt=-Infinity
+  s.lastPanelTime=v.elapsed
+  s.lastGlass=broken
+  s.lastMissing=missing
+  s.lastPipe=tail?.hit||0
+  if(s.doorAngles)for(let i=0;i<4;i++){
+    const door=c.doors?.[i],angle=door?.angle||0
+    const prev=s.doorAngles[i]
+    if(clips&&continuous&&door?.loose){
+      const pan=(i<2?-1:1)*panScale
+      if(angle>.028&&!prev)s.hit(clips.loose,.29,.88,0,pan)
+      if(angle<.11&&prev>=.11&&Math.abs(door.rate)>.32)
+        s.hit(clips.strike,.12+Math.min(.25,Math.abs(door.rate)*.06),.8,0,pan)
+    }
+    s.doorAngles[i]=angle
+  }
   const rack=v.carrier
   if(clips&&rack?.releasedAt!=null&&v.elapsed-rack.releasedAt<.15&&s.lastRack!==rack.releasedAt){
     const pan=rack.side*panScale
@@ -77,7 +121,7 @@ export function contactSounds(s,v,inside,mic){
   // velocity and phase of that wheel. Avoid playing a burst after seeking.
   for(let i=0;i<4;i++){
     const t=v.tyres[i],turn=Math.floor((v.wheelSpin[i]||0)/(2*Math.PI))
-    if(!v.excursion&&t.flat>.11&&Math.abs(t.speed)>1.3&&turn!==s.turns[i]&&Math.abs(turn-s.turns[i])===1){
+    if(!t.bare&&t.normal>.08&&!v.excursion&&t.flat>.11&&Math.abs(t.speed)>1.3&&turn!==s.turns[i]&&Math.abs(turn-s.turns[i])===1){
       s.hit(s.tyre,t.flat*clamp(.05+.023*Math.abs(t.speed),.05,.36),.76,.006,(i<2?-1:1)*panScale)
     }
     s.turns[i]=turn

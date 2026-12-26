@@ -40,20 +40,23 @@ function cushion(shell, x, m, hide, family, raid) {
   }
 }
 
-function door(shell, m, s, family) {
+function door(shell, m, s, family, end) {
   // Local positive Z always points towards the passengers.
   const panel = group(shell, .34 + .755 * s, 0, 0, 0, -s * Math.PI / 2)
   const early=family==='eleven',truck=family==='pickup',sport=family==='sport'
   const card=m.padded.clone()
   if(sport)card.color.setHex(0x9297a3)
   if(truck)card.color.setHex(0x292c33)
-  block(panel, early?m.paint:card, 1.64, .692, .061, -.172 * s, -.565, -.033, .018)
-  block(panel, m.paint, .686, .041, .05, .228 * s, -.203, -.038, .006)
-  block(panel, m.black, .693, .025, .03, .226 * s, -.181, -.033, .006)
-  block(panel, m.bright, .692, .004, .006, .226 * s, -.187, -.014)
+  // The door card ends at the striker. Keep the rear pillar and sill on
+  // the car as it swings free, even in the pickup's shorter cab.
+  const width=end+.944,mid=s*(end-.944)*.5
+  block(panel, early?m.paint:card, width, .677, .061, mid, -.554, -.033, .018)
+  block(panel, m.paint, end+.11, .041, .05, s*(end-.11)*.5, -.203, -.038, .006)
+  block(panel, m.black, end+.111, .025, .03, s*(end-.111)*.5, -.181, -.033, .006)
+  block(panel, m.bright, end+.111, .004, .006, s*(end-.111)*.5, -.187, -.014)
   if(early){
-    block(panel,m.bakelite,1.34,.173,.013,-.118*s,-.369,.003,.006)
-    block(panel,m.black,1.32,.154,.009,-.118*s,-.369,.011,.004)
+    block(panel,m.bakelite,width-.123,.173,.013,mid,-.369,.003,.006)
+    block(panel,m.black,width-.143,.154,.009,mid,-.369,.011,.004)
   }
   if(truck){
     const speaker=group(panel,-.518*s,-.631,.032)
@@ -64,14 +67,14 @@ function door(shell, m, s, family) {
       const len=Math.sqrt(.065**2-(i*.005)**2)
       block(speaker,m.padded,len*2,.0027,.0025,0,i*.005,.018)
     }
-    block(panel,m.black,.484,.107,.041,.039*s,-.671,.04,.018)
-    block(panel,m.padded,.489,.013,.049,.039*s,-.618,.048,.006)
+    block(panel,m.black,.484,.107,.041,-.183*s,-.671,.04,.018)
+    block(panel,m.padded,.489,.013,.049,-.183*s,-.618,.048,.006)
   }
-  block(panel, m.graphite, 1.44, .005, .006, -.15 * s, -.272, .003)
-  block(panel, m.black, 1.34, .256, .02, -.126 * s, -.655, .005, .009)
-  block(panel, m.graphite, 1.337, .004, .007, -.126 * s, -.529, .014)
+  block(panel, m.graphite, width-.084, .005, .006, mid, -.272, .003)
+  block(panel, m.black, width-.123, .256, .02, mid, -.655, .005, .009)
+  block(panel, m.graphite, width-.126, .004, .007, mid, -.529, .014)
   for (let i = 0; i < 10; i++)
-    block(panel, m.rubber, 1.31, .007, .004, -.124 * s, -.562 - .021 * i, .015, .0018)
+    block(panel, m.rubber, width-.153, .007, .004, mid, -.562 - .021 * i, .015, .0018)
   const handle = group(panel, -.306 * s, -.317, .006)
   block(handle, m.bright, .128, .045, .008, 0, 0, 0, .004)
   block(handle, m.seam, .121, .039, .01, 0, 0, .002, .005)
@@ -164,7 +167,7 @@ function shifter(shell, m, dynamic, family, raid) {
   }
 }
 
-export function lowerCabin(shell, m, dynamic, family, raid) {
+export function lowerCabin(shell, m, dynamic, family, raid, doors) {
   const hide = m.padded.clone()
   hide.color.setHex(family==='eleven'?0x323234:family==='sport'?0x959dad:family==='pickup'?0x868988:0xb8b8bf)
   if(raid)hide.color.setHex(0x302f2e)
@@ -188,7 +191,7 @@ export function lowerCabin(shell, m, dynamic, family, raid) {
   block(shell, m.black, 1.66, .572, .095, .34, -.627, -.835)
   block(shell, m.seam, 1.66, .221, .142, .34, -.531, -.85)
   for (const side of [-1, 1]) {
-    door(shell, m, side, family)
+    door(doors.get(side), m, side, family, doors.end)
     cushion(shell, .34 + side * .338, m, hide, family, raid)
     const x = .34 + side * .359
     block(shell, m.rubber, .529, .014, .454, x, -.881, -.438, .006)

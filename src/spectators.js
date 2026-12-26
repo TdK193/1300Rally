@@ -7,7 +7,17 @@ export const laybys=[
   [167,1,3],[544,1,5],[808,-1,3],[1414,1,3],[1812,-1,4],[2191,1,4],[2440,1,3],
   [2602,1,4,'ivory'],[2880,1,5,'double'],[3111,1,4]
 ]
+export const passBays=[
+  [88,-1,3],[280,1,4],[551,-1,3],[815,-1,3],[1107,-1,5],[1335,1,3],[1467,-1,4],
+  [1746,-1,3],[1882,1,3],[2203,-1,4],[2363,-1,3],[2660,1,5],
+  [2825,-1,4],[3027,1,3],[3369,1,4],[3692,-1,3],[3855,1,4]
+]
 const lookouts={
+  transalpina:passBays,
+  brasov:[[-20,-1,5],[-8,-1,4],[12,1,6],[24,-1,5],[69,-1,4],[164,-1,5],
+    [267,1,4],[384,1,5],[491,-1,4],[562,-1,5],[676,1,3],[792,-1,6],[946,1,4],[1018,-1,4]],
+  berca:[[-26,-1,4],[-13,1,4],[9,-1,5],[28,1,6],[68,1,3],[131,1,5],
+    [227,-1,5],[344,1,4],[423,1,3],[479,-1,6],[576,-1,4],[744,1,6],[841,-1,4],[964,-1,3]],
   balea:laybys.map(([s,side,count])=>[s,side,count]),
   santa:[[61,1,3],[218,-1,2],[403,-1,3],[678,-1,4],[963,-1,3],[1102,1,4],
     [1330,-1,3],[1570,-1,2],[1789,1,4],[2006,-1,3],[2288,1,4],
@@ -120,7 +130,7 @@ function stand(track,course,s,side,count,seed,desk){
 
 export function crowdPlan(track,course){
   const side=track.id==='balea'?1:-1
-  const gatherings=[[4.8,1,3,'start'],[14.8,side,3],...(lookouts[track.id]||[]),
+  const gatherings=track.circuit?lookouts[track.id]||[]:[[4.8,1,3,'start'],[14.8,side,3],...(lookouts[track.id]||[]),
     [-10,1,4],[track.length+6.6,side,3,'finish']]
   const groups=[],people=[]
   for(const [mark,side,count,desk] of gatherings){
@@ -142,6 +152,18 @@ export function crowdPlan(track,course){
         yaw:Math.atan2(-best.ox,-best.oz)+side*(.4+rand()*.44),
         role:desk&&i===0?desk:i===1&&rand()<.52?'camera':rand()<.48?'wave':'watch',
         step:rand(),pace:4.29+1.44*rand(),late:.052+.117*rand()})
+    }
+    // Keep poles on the edge of a cluster and leave the marshals and
+    // photographers' hands free. Keep the existing escape lanes unchanged.
+    const fans=best.ids.map(i=>people[i]).filter(p=>p.role==='watch'||p.role==='wave')
+    if(fans.length&&(desk||groups.length%3===1||best.homes.length>4)){
+      const bearer=side>0?fans.at(-1):fans[0]
+      bearer.flag=true
+      bearer.role='wave'
+    }
+    if(!desk&&best.ids.length>=3&&!best.ids.some(i=>people[i].role==='camera')&&groups.length%3===2){
+      const photographer=fans.find(p=>!p.flag)
+      if(photographer)photographer.role='camera'
     }
     groups.push(best)
   }

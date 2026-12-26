@@ -3,6 +3,7 @@ import {
   canEncodeAudio,canEncodeVideo
 } from 'mediabunny'
 import {ClipFrames,clipAudio,fps,sampleRate} from './clip.js'
+import {saveChase} from './chaseClearance.js'
 
 // Use the browser's own encoders and a memory-only container. Choose a
 // complete pair up front so an unsupported AAC encoder never loses audio.
@@ -85,7 +86,8 @@ export async function encodeClip(replay,plan,format,audible,signal,report){
   const output=new Output({format:container(ext),target})
   const mix=audible?await clipAudio(settings,plan):null
   signal.throwIfAborted()
-  const {preset,budget,chaseHeading,lastMode,lastShot}=view,step=budget.step
+  const {preset,budget,lastMode,lastShot}=view,step=budget.step,restoreChase=saveChase(view)
+  const ink=view.world?.paths?.capture?.()
   try{
     view.resize(preset==='auto'?'high':preset,videoSize)
     let packets=0,finishing=false
@@ -144,7 +146,10 @@ export async function encodeClip(replay,plan,format,audible,signal,report){
         view.resize(preset)
         view.budget.step=step
         view.preroll(replay.tape,replay.tick)
-        Object.assign(view,{chaseHeading,lastMode,lastShot})
+        if(ink)view.world.paths.restore(ink)
+        replay.reader.present?.(view)
+        Object.assign(view,{lastMode,lastShot})
+        restoreChase()
         replay.dirty=true
       }
     }

@@ -59,6 +59,50 @@ test('the door and centre glass reflect different rays from their own suspended 
   mirrors.dispose()
 })
 
+test('both mirrors integrate the same air from their own poses without resizing or disposing the main view',()=>{
+  const {mirrors,renderer,scene,world,ext,state}=hardware()
+  const original=state.target
+  const field=new T.Data3DTexture()
+  let releases=0
+  field.addEventListener('dispose',()=>releases++)
+  scene.fog=new T.FogExp2(0x99aabc,.001)
+  const air={sun:new T.DirectionalLight(),field,
+    climate:{mist:.0174,mistSun:1.04,mistLift:0,inversion:true,seconds:61}}
+  renderer.extensions={has:()=>true}
+  renderer.render=(stage,camera)=>{
+    camera.updateMatrixWorld()
+    state.captures.push(state.target)
+  }
+  mirrors.capture(renderer,scene,world,ext,3,4200,air)
+  const {centre,door}=mirrors
+  assert.notEqual(centre.lens.mist.buffer,door.lens.mist.buffer)
+  assert.equal(state.captures.length,8)
+  const versions=[]
+  for(const [i,m] of [centre,door].entries()){
+    const {sceneBuffer,mist}=m.lens
+    assert.equal(sceneBuffer.width,m.target.width)
+    assert.equal(sceneBuffer.height,m.target.height)
+    assert.equal(state.captures[4*i],sceneBuffer)
+    assert.equal(state.captures[4*i+1],mist.raw)
+    assert.equal(state.captures[4*i+2],mist.buffer)
+    assert.equal(state.captures[4*i+3],m.target)
+    assert.equal(mist.uniforms.banks.value,field)
+    assert.deepEqual(mist.uniforms.eyeToWorld.value,m.eye.matrixWorld)
+    assert.equal(mist.uniforms.hazeData.value.w,61)
+    versions.push(mist.buffer.texture.version)
+  }
+  air.climate.seconds=27
+  mirrors.capture(renderer,scene,world,ext,2,4200,air)
+  assert.equal(centre.lens.uniforms.hazeData.value.w,61)
+  assert.equal(door.lens.uniforms.hazeData.value.w,27)
+  assert.deepEqual([centre,door].map(m=>m.lens.mist.buffer.texture.version),versions)
+  assert.equal(state.target,original)
+  assert.equal(state.rear,false)
+  mirrors.dispose()
+  assert.equal(releases,0)
+  field.dispose()
+})
+
 test('views alternate, cuts refresh both, and an interrupted draw restores the camera and car state',()=>{
   const {mirrors,renderer,scene,world,ext,state}=hardware()
   for(const quality of ['high','medium','low']){

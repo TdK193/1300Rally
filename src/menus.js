@@ -4,13 +4,16 @@ import {serviceTime} from './damage.js'
 import {icon,flag,badge,wordmark} from './icons.js'
 import {stages} from './stages.js'
 import {eventPhoto,roadSurvey,bindSurvey,distance,stageNumber} from './itinerary.js'
+import {forecastControl} from './forecastControl.js'
+import {forecastLabel} from './forecast.js'
+import {localWeather} from './climate.js'
 import {recordKey,rallyKey,rallyTime,difference,time} from './timing.js'
 export {time}
 export const km=t=>distance(t.length)
 const options=rows=>`<div class="options">${rows.map(([act,name,i])=>`<button data-act="${act}" data-option><span>${icon(i)}${name}</span>${icon('go')}</button>`).join('')}</div>`
 const header=(name,sub='')=>`<header>${badge}<h2>${name}</h2>${sub?`<p>${sub}</p>`:''}</header>`
 export function home(car,lightMode=false){
-  const events=[['trial','Time trial','time'],['rally','Full rally','rally'],['garage','Garage','garage'],['settings','Settings','settings']]
+  const events=[['trial','Time trial','time'],['rally','Full rally','rally'],['battle','Rally battle','battle'],['garage','Garage','garage'],['settings','Settings','settings']]
   const tag=car?.livery?.year||car?.number
   return `<section class="startLine">
     <h1 aria-label="1300Rally">${wordmark}</h1>
@@ -49,10 +52,18 @@ function paintDial(car,keys=false){
       <button aria-label="Next livery" aria-keyshortcuts="E" data-act="cycle:1" title="Next livery (E)">${keys?'<kbd>E</kbd>':''}${icon('right')}</button>
     </nav>`
 }
-export function controlsFooter(kind,full,car){
+export function controlsFooter(kind,full,car,retired=false){
+  const highlights='<button class="hint" data-act="highlights" aria-keyshortcuts="H"><kbd>H</kbd> Highlights</button>'
   const help=`<button class="hint" data-act="controls">${icon('keys')} Controls</button>`
   const back='<button class="hint" data-act="back"><kbd>Esc</kbd> Back</button>'
   const nav=`<span class="hint"><kbd>↑</kbd><kbd>↓</kbd> Navigate</span><span class="hint"><kbd>Enter</kbd> Select</span>`
+  if(kind==='battle')return `<aside>${back}
+    <button class="hint launchHint" data-act="launch"><kbd>Enter</kbd> Start battle</button>
+    <button class="hint viewHint" data-act="gridView" aria-keyshortcuts="C"><kbd>C</kbd> Car view</button>
+    <span class="hint pickHint"><kbd>↑</kbd><kbd>↓</kbd> Circuit</span>
+    <span class="hint pickHint"><kbd>←</kbd><kbd>→</kbd> Car</span>
+    <span class="hint difficultyHint"><kbd>Q</kbd><kbd>E</kbd> Difficulty</span></aside>${help}`
+  if(kind==='podium')return `<aside>${nav}</aside><aside>${highlights}<button class="hint" data-act="back"><kbd>Esc</kbd> Battle setup</button></aside>`
   if(kind==='home')return `<aside><span class="hint"><kbd>←</kbd><kbd>→</kbd> Navigate</span><span class="hint"><kbd>Enter</kbd> Select</span></aside><aside><button class="hint" data-act="credits">Credits</button>${help}</aside>`
   if(kind==='garage'){
     const change=car.liveries?.length>1
@@ -66,10 +77,10 @@ export function controlsFooter(kind,full,car){
   if(kind==='stages')return `<aside>${back}<span class="hint"><kbd>↑</kbd><kbd>↓</kbd> ${full?'Preview':'Stage'}</span><span class="hint"><kbd>Enter</kbd> Start</span></aside>${paintDial(car,true)}${help}`
   if(kind==='settings')return `<aside>${back}<span class="hint"><kbd>←</kbd><kbd>→</kbd> Adjust</span></aside>${help}`
   if(kind==='controls'||kind==='credits'||kind==='error')return back
-  if(kind==='results')return `<aside>${nav}</aside><aside>
+  if(kind==='results')return `<aside>${nav}</aside><aside>${highlights}
     ${full?'<button class="hint" data-act="details"><kbd>S</kbd> <span>Stage sectors</span></button>':''}
     <button class="hint" data-act="finishPhoto"><kbd>K</kbd> Save photo</button></aside>`
-  if(kind==='pause')return `<aside>${nav}</aside>${kind==='pause'?help:''}`
+  if(kind==='pause')return `<aside>${nav}</aside><aside>${retired?highlights:''}${help}</aside>`
   return ''
 }
 export function creditsScreen(){
@@ -77,14 +88,14 @@ export function creditsScreen(){
     ${header('Credits')}
     <div class="sources" tabindex="0">
       <article><h3>Car &amp; stages</h3>
-        <p>Eight Dacias on five roads inspired by Romania. The 1300 draws on period photos, the 1973 <i>Motor</i> road test and FIA form 630. R100 and the Renault 807-20 Gordini conversion are fictional entries. A preserved 1976 Break inspired the wagon. The 1410 Sport is a late long-door coupé. The 1100 S uses the 1971 rear-engined competition tune.</p>
+        <p>Eight Dacias on six roads inspired by Romania. The 1300 draws on period photos, the 1973 <i>Motor</i> road test and FIA form 630. R100 and the Renault 807-20 Gordini conversion are fictional entries. A preserved 1976 Break inspired the wagon. The 1410 Sport is a late long-door coupé. The 1100 S uses the 1971 rear-engined competition tune.</p>
         <p>In the 1304 Papuc, the driver engages the front axle on loose or wet ground at low speed. Rear drive resumes at 40 km/h or when you pull the handbrake. The 1304 workshop manual supplied the axle weights and ratios. The fictional 1304 R pairs a 133 PS K4M RS with full-time four-wheel drive. Its hydraulic handbrake releases the rear drive. Chassis tuning and power curves are estimates.</p>
         <p>Body and headlamp profiles adapted from <a href="https://sketchfab.com/3d-models/renault-12-f8c26a68a3dd45b492d6d9a33cda6fcd" target="_blank" rel="noopener noreferrer">Renault 12</a> by boitaloran, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>. We rescaled the sections and reshaped them for the Dacia.</p>
         <p>Spectator heads use reworked profiles and textures from Grab3D’s <a href="https://grab3d.com/models/anatomy/human-head/" target="_blank" rel="noopener noreferrer">Human Head</a> and <a href="https://grab3d.com/models/characters/woman-base-character/" target="_blank" rel="noopener noreferrer">Woman Base Mesh</a> (CC0).</p>
         <p>Poly Haven provided the CC0 environment maps, texture scans and rock models.</p>
       </article>
       <article><h3>Sound</h3>
-        <p>All 73 effects were created with OpenAI Sound and edited for 1300Rally. The engines are interpretations of the period cars.</p>
+        <p>Effects created with OpenAI Sound and edited for 1300Rally. The engines are interpretations of the period cars.</p>
         <p>Engine speed, wheel contact and the weather control the mix. Pace notes are visual only.</p>
       </article>
       <article><h3>Technology</h3>
@@ -115,21 +126,22 @@ export function previewLivery(ui,car){
   ui.querySelector('.entryLine span:last-child').textContent='#'+car.number
 }
 
-export function previewStage(ui,idx,full,records){
+export function previewStage(ui,idx,full,records,dynamic=false){
   const t=stages[idx],boxes=ui.querySelectorAll('.specialStage')
   const container=ui.querySelector('.roadSurvey')
-  if(container.dataset.stage===t.id)return
+  if(container.dataset.stage===t.id&&container.dataset.dynamic===String(dynamic))return
   container.dataset.stage=t.id
+  container.dataset.dynamic=String(dynamic)
   boxes.forEach((b,j)=>b.setAttribute('aria-pressed',j===idx))
   ui.querySelectorAll('.stagePhoto').forEach((el,i)=>el.classList.toggle('show',idx===i))
   container.classList.remove('inspectRoute')
-  container.innerHTML=roadSurvey(t)
+  container.innerHTML=roadSurvey(t,dynamic?{rain:1,name:forecastLabel(t)}:undefined)
   bindSurvey(container,t)
   const best=records[full?rallyKey:recordKey(t)]
   ui.querySelector('.bestTime').textContent=best?time(full?rallyTime(best):best.time):'No time yet'
 }
 
-export function stagesScreen(full,records,car) {
+export function stagesScreen(full,records,car,dynamic=false) {
   const total=distance(stages.reduce((m,t)=>m+t.length,0))
   const hint=full?`All ${stages.length} stages in order · ${total}`:'Choose a stage'
   return `<section class="itinerary">
@@ -142,6 +154,7 @@ export function stagesScreen(full,records,car) {
         <b>${km(t)}</b>
       </button>`).join('')}
     </nav>
+    ${forecastControl(dynamic)}
     <div class="roadSurvey"></div>
     <div class="signOn">
       <button class="entryLine" data-act="chooseCar" aria-label="Change car, ${car.name}, ${car.power}">${flag} <b>${car.name}</b> <span>#${car.number}</span></button>
@@ -190,6 +203,13 @@ export function garageScreen(car,choices,angle=0){
     </div>`
 }
 export function pauseScreen(track,ready,v,driving=true){
+  if(track.circuit)return `<section class="pane">${header('Paused',track.name+' · Rally battle')}${options([
+    ['resume','Resume','play'],['photo','Photo mode','camera'],
+    ...(ready?[['replay','Instant replay','movie']]:[]),
+    ...(driving?[['recover','Recover · 2 s hold','recover']]:[]),
+    ['restart','Restart battle','restart'],['battle','Battle setup','battle'],
+    ['settings','Settings','settings'],['home','Main menu','home']
+  ])}</section>${inspection(v)}`
   if(v?.retired)return `<section class="pane retirement">${header('Retired',v.condition.failure)}${options([
     ['restart','Restart stage','restart'],
     ...(ready?[['replay','Instant replay','movie']]:[]),['photo','Photo mode','camera'],
@@ -216,7 +236,8 @@ export const settingsRows=[
   ['volume','Master volume',levels],
   ['engineVolume','Engine & gearbox',levels],
   ['roadVolume','Tyres & suspension',levels],
-  ['weatherVolume','Weather & wipers',levels]
+  ['roadDetail','Surface detail',[0,.25,.5,.75,1,1.25,1.5]],
+  ['weatherVolume','Weather & ambience',levels]
 ]
 export function settingsScreen(settings){
   return `<section class="pane settingsPage">${header('Settings')}
@@ -228,10 +249,11 @@ export function settingsScreen(settings){
     </div>`).join('')}</div>
   </section>`
 }
-export function controlsScreen(){
+export function controlsScreen(battle=false){
+  const rows=battle?controlRows.map(([name,...rest])=>[name.replace('Restart stage','Restart battle').replace('Recover to road · +5 s','Recover · 2 s hold'),...rest]):controlRows
   return `<section class="page guide">${header('Controls')}<table><thead><tr><th>Action</th><th>Keyboard</th><th>Gamepad</th></tr></thead><tbody>
-    ${controlRows.map(row=>`<tr>${row.map(v=>`<td>${v}</td>`).join('')}</tr>`).join('')}
-    </tbody></table><p>Shift down from first at a stop to reverse in manual. B cycles time gap, ghost and off. G toggles hands. H hides the HUD. T opens replay, where V saves a clip. O opens photo mode. K saves a photo.</p></section>`
+    ${rows.map(row=>`<tr>${row.map(v=>`<td>${v}</td>`).join('')}</tr>`).join('')}
+    </tbody></table><p>Shift down from first at a stop to reverse in manual. ${battle?'Recovery leaves damage in place. T opens replay. Q and E switch drivers. V saves a clip.':'B cycles time gap, ghost and off. T opens replay, where V saves a clip.'} G toggles hands. H hides the HUD. O opens photo mode. K saves a photo.</p></section>`
 }
 function splitTable(v,score,stagesShown){
   const times=stagesShown?score.times:score.sectors
@@ -263,7 +285,11 @@ function resultClock(total,previous,label,type){
     <div class="resultTime">${time(total)}</div><div class="resultTag">${label}${gap}</div>
   </div>`
 }
-export function resultsScreen(v,full,score,idx,top){
+export function legWeather(track,dynamic){
+  return `<span>Next · ${track.name}</span>${forecastControl(dynamic)}
+    <span>${dynamic?forecastLabel(track):localWeather(track).name}</span>`
+}
+export function resultsScreen(v,full,score,idx,top,dynamic=!!v.climate?.dynamic){
   const more=full&&!score.complete
   const t=v.track
   const event=full?'Full rally · ':'Time trial · '
@@ -277,6 +303,7 @@ export function resultsScreen(v,full,score,idx,top){
     </div>
     ${options([more?['next',v.condition&&serviceTime(v.condition)?'Next stage · damaged':'Next stage','go']:['again',full?'Retry rally':'Retry stage','restart'],
     ['replay','Stage replay','movie'],['select','Stage select','rally'],['home','Main menu','home']])}
+    ${more&&stages[idx+1]?`<div class="legWeather">${legWeather(stages[idx+1],dynamic)}</div>`:''}
     <div class="finishStats">
       ${v.penalty?`<span><small>Penalties</small>+${v.penalty} <i>s</i></span>`:''}
       <span><small>Stage average</small>${(t.length*3.6/v.time).toFixed(1)} <i>km/h</i></span>

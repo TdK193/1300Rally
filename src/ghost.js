@@ -35,7 +35,10 @@ export function silhouetteGeometry(panels,{wheelRadius:r,tyreWidth:section=.155,
       if(Math.hypot(norm[k],norm[k+1],norm[k+2])<1e-5)norm[k+1]=1
     }
     const ids=geometry.index?.array||null,faces=new Set()
-    for(let i=0;i<(ids?.length||p.count);i+=3){
+    // Ignore any appended shadow-only indices on prepared stage cars.
+    const {start,count:span}=geometry.drawRange
+    const end=Math.min(start+span,ids?.length||p.count)
+    for(let i=start;i<end;i+=3){
       const a=vertices[ids?ids[i]:i],b=vertices[ids?ids[i+1]:i+1],c=vertices[ids?ids[i+2]:i+2]
       if(a===b||a===c||b===c)continue
       // Collapsing opposite sides of a thin pressing can leave two

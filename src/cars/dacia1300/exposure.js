@@ -1,4 +1,6 @@
 import * as T from 'three'
+import {glassUniforms,loadScreen,dirtMask,insideSoil} from './screenSoil.js'
+import {setSunDisc,softSun} from '../../world/shadow.js'
 
 // The cabin and mountain need different near planes. Transfer the terrain's
 // light-space coordinates to the interior to keep shadows moving across the dash.
@@ -32,13 +34,15 @@ const projectors=`
 // Only the glass and the beads scatter the low sun. Shadows from a tree,
 // gallery roof or bridge extinguish this over the actual contact patch.
 export function glazing(material){
+  const u=glassUniforms()
   material.userData.glassLight=true
   material.onBeforeCompile=shader=>{
+    Object.assign(shader.uniforms,u)
     shader.vertexShader='varying vec3 vTrimPoint;\n'+shader.vertexShader.replace('#include <project_vertex>',`
       vTrimPoint=(modelMatrix*vec4(transformed,1.)).xyz;
       #include <project_vertex>
     `)
-    shader.fragmentShader='#include <packing>\n'+projectors+shader.fragmentShader
+    shader.fragmentShader='#include <packing>\n'+projectors+dirtMask+insideSoil+shader.fragmentShader
       .replace('#include <opaque_fragment>',`
         float facing=scatterAngle(vTrimPoint);
         float flare=cabSource.w*roadShade(vTrimPoint)*
@@ -46,9 +50,17 @@ export function glazing(material){
         float dirt=smoothstep(.058,.184,diffuseColor.a);
         outgoingLight=mix(outgoingLight,vec3(1.,.616,.264),min(1.,flare*2.35));
         diffuseColor.a+=flare*(.088+.38*dirt);
+        if(glassSoil.x>.001){
+          vec4 coat=soilOnPane(vMapUv);
+          coat.rgb*=.71+.38*roadShade(vTrimPoint)+flare*.34;
+          float alpha=coat.a+diffuseColor.a*(1.-coat.a);
+          outgoingLight=mix(outgoingLight,coat.rgb,coat.a/max(.001,alpha));
+          diffuseColor.a=alpha;
+        }
         #include <opaque_fragment>
       `)
   }
+  return view=>loadScreen(u,view)
 }
 
 export function dropletLight(material){
@@ -80,6 +92,7 @@ export function exposure(scene,cabin,origin=[-.34,1.245,.04]){
     applied.add(m)
     m.onBeforeCompile=shader=>{
       Object.assign(shader.uniforms,u)
+      softSun(shader)
       shader.vertexShader='varying vec3 vTrimPoint;\n'+shader.vertexShader.replace('#include <project_vertex>',`
         vTrimPoint=(modelMatrix*vec4(transformed,1.)).xyz;
         #include <project_vertex>
@@ -135,8 +148,8 @@ export function exposure(scene,cabin,origin=[-.34,1.245,.04]){
   sunlight.shadow.mapSize.setScalar(1024)
   sunlight.shadow.normalBias=.0017
   sunlight.shadow.bias=-.0002
-  sunlight.shadow.radius=1.7
   Object.assign(sunlight.shadow.camera,{near:.05,far:5,left:-1.19,right:1.19,bottom:-1.19,top:1.19})
+  setSunDisc(sunlight,.011)
   sunlight.shadow.camera.updateProjectionMatrix()
   fill.position.set(-1.78,1.19,1.1)
   scene.add(sky,sunlight,sunlight.target,fill)

@@ -29,9 +29,42 @@ const shared=`
   float luma(vec3 x){return dot(x,vec3(.2126,.7152,.0722));}
 `
 
+// Two spare byte channels on the contact buffer hold logarithmic depth.
+// Upsample only from the same surface. This keeps the shadow under a tyre
+// from darkening its sidewall, or a distant tree from dirtying the dash.
+const contactDepth=`
+  float contactKey(float z){return min(1.,.125*log2(1.+2.*z));}
+`
+const contactFilter=contactDepth+`
+  uniform sampler2D contact;
+  vec2 lightAtDepth(vec2 uv,float z){
+    vec2 grid=vec2(textureSize(contact,0));
+    vec2 pixel=uv*grid,base=floor(pixel)+.5;
+    float level=contactKey(z);
+    vec2 result=vec2(0.);
+    float total=.0;
+    for(int j=-1;j<=1;j++)for(int i=-1;i<=1;i++){
+      vec2 p=base+vec2(float(i),float(j));
+      vec2 delta=p-pixel;
+      vec4 v=textureLod(contact,p/grid,0.);
+      float dz=(v.b+v.a/255.-level)*130.;
+      float w=1./(1.+1.1*dot(delta,delta)+dz*dz);
+      w*=w;
+      // Sun visibility is a line integral along this camera ray, not
+      // occlusion on a surface. Keep it continuous across leaf edges.
+      vec2 span=abs(delta);
+      vec2 edge=1.5-span;
+      vec2 blend=mix(.75-span*span,.5*edge*edge,step(vec2(.5),span));
+      result+=vec2(w*v.r,blend.x*blend.y*v.g);
+      total+=w;
+    }
+    return vec2(result.r/max(total,.054),result.g);
+  }
+`
+
 // Half-resolution ambient obscurance. Reconstruct the receiver normal from the
 // shallower depth differences and use a spiral kernel in a metric neighbourhood.
-const contacts=shared+`
+const contacts=shared+contactDepth+`
   uniform bool cabin, inspection;
   vec3 tangent(vec2 center,vec3 p,vec2 v){
     vec3 a=p-viewPoint(center-v), b=viewPoint(center+v)-p;
@@ -77,13 +110,32 @@ const contacts=shared+`
         air+=.1*smoothstep(42.,126.,metres(st));
       }
     }
-    gl_FragColor=vec4(o,air,0.,1.);
+    float z=contactKey(-p.z)*255.;
+    gl_FragColor=vec4(o,air,floor(z)/255.,fract(z));
   }
 `
 
-const resolve=shared+containsCar+wheelLight+atmosphericLight+`
-  uniform sampler2D contact;
-  uniform float shutter, shafts, wet, focusMetres, iris;
+// Resolve lighting against the depth that generated each colour sample.
+// Let the temporal pass integrate the lit silhouettes, including the fog
+// between leaves. Adding it at display resolution after temporal AA put
+// nearest-neighbour depth steps back into the final image on Auto.
+const illuminate=shared+atmosphericLight+contactFilter+`
+  uniform float shafts,wet;
+  void main(){
+    float distanceM=metres(uv0);
+    vec3 sight=ray(uv0);
+    float facing=max(0.,dot(normalize(sight),light));
+    vec2 s=lightAtDepth(uv0,distanceM);
+    vec3 c=texture2D(radiance,uv0).rgb*(1.-s.r*vec3(1.,.96,.89));
+    float glow=pow(facing,7.)*(.25+.75*s.g);
+    float dist=1.-exp(-distanceM*.055);
+    c+=mix(vec3(1.,.772,.46),vec3(.82,.89,1.),wet)*shafts*glow*dist;
+    gl_FragColor=vec4(scatterMist(c,distanceM*length(sight),facing),1.);
+  }
+`
+
+const resolve=shared+containsCar+wheelLight+`
+  uniform float shutter, wet, focusMetres, iris;
   uniform vec2 shutterJitter;
   // Integrate light along the actual projected path. Depth rejection
   // prevents a fast-moving background from dragging chrome and posts
@@ -92,7 +144,7 @@ const resolve=shared+containsCar+wheelLight+atmosphericLight+`
     if(!activeHistory)return centre;
     vec4 p=vec4(ray(uv0)*z,1.);
     if(carAt(p))return rimLight(centre,p);
-    if(shutter<=.0)return centre;
+    if(shutter<=.0||rivalAt(p)>=0)return centre;
     vec4 clip=worldPrevious*p;
     vec2 delta=(.5+.5*clip.xy/max(.01,clip.w)-uv0+shutterJitter)*shutter;
     float pixels=length(delta/texel);
@@ -136,26 +188,19 @@ const resolve=shared+containsCar+wheelLight+atmosphericLight+`
   }
   void main(){
     float distanceM=metres(uv0);
-    vec3 sight=normalize(ray(uv0));
     vec2 rel=uv0-.5;
     vec3 c=expose(texture2D(radiance,uv0).rgb,distanceM);
     if(focusMetres>0.)c=defocus(uv0,c,distanceM);
-    vec2 s=texture2D(contact,uv0).rg*.32;
+    // A compact halo centred on bright pixels avoids stamping copies
+    // of the sun onto the surrounding leaves.
     vec3 bloom=vec3(0.);
-    vec2 offset=vec2(1.47,.69);
-    for(int i=0;i<4;i++){
-      s+=texture2D(contact,uv0+offset*texel).rg*.17;
-      vec3 bright=texture2D(radiance,uv0+offset*texel*4.).rgb;
+    vec2 offset=vec2(1.34,.42);
+    for(int i=0;i<8;i++){
+      vec3 bright=texture2D(radiance,uv0+offset*texel).rgb;
       bloom+=clamp(bright-.62,0.,2.);
-      offset=vec2(-offset.y,offset.x);
+      offset=mat2(-.801,.734,-.734,-.801)*offset;
     }
-    c*=1.-s.r;
-    c+=bloom*.024;
-    float facing=max(0.,dot(sight,light));
-    float glow=pow(facing,7.)*(.25+.75*s.g);
-    float dist=1.-exp(-distanceM*.055);
-    c+=mix(vec3(1.,.772,.46),vec3(.82,.89,1.),wet)*shafts*glow*dist;
-    c=scatterMist(c,distanceM*length(ray(uv0)),facing);
+    c+=bloom*.012;
     // Neutral highlights, cool open shade, restrained colour in the distance.
     float lum=luma(c);
     c*=mix(vec3(.91,.995,1.11),vec3(1.03,1.,.974),smoothstep(.02,.26,lum));
@@ -171,8 +216,7 @@ const resolve=shared+containsCar+wheelLight+atmosphericLight+`
   }
 `
 
-const cockpitResolve=shared+`
-  uniform sampler2D contact;
+const cockpitResolve=shared+contactFilter+`
   uniform bool inspection;
   void main(){
     vec4 raw=texture2D(radiance,uv0);
@@ -182,11 +226,10 @@ const cockpitResolve=shared+`
     if(inspection||depth<3.5){
       // Short-range contact shade gives trim depth. A slight lens rolloff
       // leaves the instruments crisp at the centre.
-      float ao=texture2D(contact,uv0).r*.32;
+      float ao=lightAtDepth(uv0,depth).r;
       vec2 offset=vec2(1.47,.69);
       vec4 filterSum=vec4(0.);
       for(int i=0;i<4;i++){
-        ao+=texture2D(contact,uv0+offset*texel).r*.17;
         filterSum+=texture2D(radiance,uv0+offset*.57*texel);
         offset=vec2(-offset.y,offset.x);
       }
@@ -204,6 +247,73 @@ const cockpitResolve=shared+`
   }
 `
 
+function screenPass(quad,uniforms,fragmentShader,toneMapped){
+  const material=new T.ShaderMaterial({vertexShader,fragmentShader,uniforms,
+    depthWrite:false,depthTest:false,toneMapped})
+  const mesh=new T.Mesh(quad,material)
+  mesh.frustumCulled=false
+  const scene=new T.Scene()
+  scene.add(mesh)
+  return scene
+}
+
+// Keep the inversion on every quality setting. A single scene colour/depth
+// pair replaces temporal history, cabin buffers, shutter and AO on this path.
+// The same optical depths fit in an RGBA8 target if the GPU lacks HDR.
+export class FogLens{
+  constructor(renderer,volume){
+    const hdr=renderer.extensions.has('EXT_color_buffer_float')
+    this.size=new T.Vector2()
+    this.mist=volume||new Mist(hdr)
+    const depthTexture=new T.DepthTexture(1,1,T.UnsignedIntType)
+    this.sceneBuffer=new T.WebGLRenderTarget(1,1,{
+      type:hdr?T.HalfFloatType:T.UnsignedByteType,depthTexture
+    })
+    const u=this.uniforms={
+      ...this.mist.uniforms,
+      depths:{value:depthTexture},radiance:{value:this.sceneBuffer.texture},
+      texel:{value:new T.Vector2()},lensShift:{value:new T.Vector2()},slope:{value:new T.Vector2()},
+      clipPlanes:{value:new T.Vector2()},light:{value:new T.Vector3()}
+    }
+    const quad=new T.PlaneGeometry(2,2)
+    this.scatter=screenPass(quad,u,shared+scatter,false)
+    this.finish=screenPass(quad,u,shared+atmosphericLight+`
+      void main(){
+        vec3 c=texture2D(radiance,uv0).rgb;
+        vec3 p=viewPoint(uv0);
+        float facing=max(0.,dot(normalize(p),light));
+        gl_FragColor=vec4(scatterMist(c,length(p),facing),1.);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }
+    `,true)
+  }
+  draw(renderer,scene,camera,sun,climate,lamps,level,band,output=null){
+    const u=this.uniforms
+    const {x,y}=output?this.size.set(output.width,output.height):renderer.getDrawingBufferSize(this.size)
+    this.sceneBuffer.setSize(x,y)
+    clipBuffer(this.sceneBuffer,band,.054)
+    u.texel.value.set(1/x,1/y)
+    u.lensShift.value.set(camera.projectionMatrix.elements[8],camera.projectionMatrix.elements[9])
+    u.slope.value.set(1/camera.projectionMatrix.elements[0],1/camera.projectionMatrix.elements[5])
+    u.clipPlanes.value.set(camera.near,1-camera.near/camera.far)
+    renderer.setRenderTarget(this.sceneBuffer)
+    renderer.clear()
+    renderer.render(scene,camera)
+    u.light.value.subVectors(sun.position,sun.target.position).transformDirection(camera.matrixWorldInverse)
+    this.mist.draw(renderer,this.scatter,camera,sun,climate,scene.fog,x,y,band,lamps,level)
+    renderer.setRenderTarget(output)
+    renderer.clear()
+    finishBand(renderer,this.finish,camera,band)
+  }
+  dispose(){
+    this.sceneBuffer.dispose()
+    this.scatter.children[0].geometry.dispose()
+    this.scatter.children[0].material.dispose()
+    this.finish.children[0].material.dispose()
+  }
+}
+
 export class Optics{
   constructor(renderer){
     const depthTexture=new T.DepthTexture(1,1,T.UnsignedIntType)
@@ -213,6 +323,7 @@ export class Optics{
       samples:this.samples,type:T.HalfFloatType,depthTexture
     })
     this.shading=new T.WebGLRenderTarget(1,1,{depthBuffer:false})
+    this.lit=new T.WebGLRenderTarget(1,1,{type:T.HalfFloatType,depthBuffer:false})
     this.size=new T.Vector2()
     this.frames=new FrameHistory()
     this.wheels=new WheelExposure()
@@ -227,17 +338,10 @@ export class Optics{
       light:{value:new T.Vector3()},shutter:{value:0},shafts:{value:0},wet:{value:0},focusMetres:{value:0},iris:{value:1}
     }
     const quad=new T.PlaneGeometry(2,2)
-    const pass=(fragmentShader,toneMapped)=>{
-      const material=new T.ShaderMaterial({vertexShader,fragmentShader,uniforms:this.uniforms,
-        depthWrite:false,depthTest:false,toneMapped})
-      const mesh=new T.Mesh(quad,material)
-      mesh.frustumCulled=false
-      const scene=new T.Scene()
-      scene.add(mesh)
-      return scene
-    }
+    const pass=(source,toneMapped)=>screenPass(quad,this.uniforms,source,toneMapped)
     this.ambient=pass(contacts,false)
     this.scatter=pass(shared+scatter,false)
+    this.illuminate=pass(illuminate,false)
     this.accumulate=pass(shared+temporal,false)
     this.finish=pass(resolve,true)
     this.interior=pass(cockpitResolve,true)
@@ -265,12 +369,14 @@ export class Optics{
     const width=Math.round(x*fraction),height=Math.round(y*fraction)
     // Accumulate at the output resolution. Droplets and tyre spray use
     // this same texture as their undistorted background and depth test.
-    this.frames.start(camera,mode,x,y,car,reset,width,height,rollingMotion(vehicle?.speed))
+    this.frames.start(camera,mode,x,y,car,reset,width,height,rollingMotion(vehicle?.speed),options.rivals)
     this.sceneBuffer.setSize(width,height)
+    this.lit.setSize(width,height)
+    clipBuffer(this.lit,band,.052)
     this.shading.setSize(Math.ceil(x/2),Math.ceil(y/2))
     clipBuffer(this.sceneBuffer,band,.054)
     clipBuffer(this.frames.after,band,.048)
-    clipBuffer(this.shading,band,.01)
+    clipBuffer(this.shading,band,.058)
     u.texel.value.set(1/width,1/height)
     u.lensShift.value.set(camera.projectionMatrix.elements[8],camera.projectionMatrix.elements[9])
     u.slope.value.set(1/camera.projectionMatrix.elements[0],1/camera.projectionMatrix.elements[5])
@@ -285,9 +391,12 @@ export class Optics{
     renderer.clear()
     renderer.render(scene,camera)
     u.light.value.subVectors(sun.position,sun.target.position).transformDirection(camera.matrixWorldInverse)
-    this.mist.draw(renderer,this.scatter,camera,sun,climate,scene.fog,width,height,band)
+    this.mist.draw(renderer,this.scatter,camera,sun,climate,scene.fog,x,y,band,options.lamps,level)
     renderer.setRenderTarget(this.shading)
     renderer.render(this.ambient,camera)
+    renderer.setRenderTarget(this.lit)
+    renderer.render(this.illuminate,camera)
+    u.radiance.value=this.lit.texture
     renderer.setRenderTarget(this.frames.after)
     renderer.render(this.accumulate,camera)
     this.frames.complete(camera,mode,car)

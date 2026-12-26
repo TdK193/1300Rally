@@ -3,9 +3,10 @@ import {clamp} from './stages.js'
 import {time} from './timing.js'
 import {views,insideMode} from './drivingViews.js'
 import {stageNumber} from './itinerary.js'
-import {TapeReader,ticksPerSecond} from './replay.js'
+import {activeMoment,replayReader,ticksPerSecond} from './replay.js'
 import {saveFrame} from './photo.js'
 import {ClipDesk} from './clipDesk.js'
+import {saveChase} from './chaseClearance.js'
 
 const cameras=[...views,'Director']
 const rates=[.25,.5,1,1.5,2]
@@ -31,10 +32,17 @@ export function replayFooter(){
 function markers(tape){
   const marks=[]
   const track=tape.chapters[0].state.track
-  for(const [index,s] of track.splits.entries()){
+  if(tape.battle){
+    const crossings=tape.entries[tape.seat].crossings
+    for(let i=1;i<crossings.length;i++){
+      const tick=Math.round(crossings[i]*ticksPerSecond)
+      if(tick>tape.start&&tick<=tape.tick)marks.push([tick,'Lap '+i])
+    }
+  }else for(const [index,s] of track.splits.entries()){
     const mark=tape.trace.find(p=>p.s>=s)
     if(mark&&mark.tick>tape.start)marks.push([mark.tick,'Split '+(index+1)])
   }
+  if(tape.resultTick>tape.start)marks.push([tape.resultTick,tape.retired?'Retirement':'Finish'])
   for(const tick of tape.cuts)if(tick>tape.start)marks.push([tick,'Recovery'])
   return marks.map(([tick,label])=>{
     const f=100*(tick-tape.start)/(tape.tick-tape.start)
@@ -64,10 +72,11 @@ export function replayScreen(session,stageIndex){
   return `<section class="replay">
     <div class="replayHeader">
       <h2>Replay</h2>
-      <p>${flag} ${stageNumber(stageIndex)} · ${vehicle.track.name}</p>
+      <p>${flag} ${tape.battle?'Rally battle':stageNumber(stageIndex)} · ${vehicle.track.name}</p>
       <span class="replaySpeed"></span>
       <span class="momentLabel"></span>
     </div>
+    ${session.driverPicker?.()??''}
     <div class="transport">
       <div class="scrub">
         <div class="scrubLine">${markers(tape)}</div>
@@ -102,9 +111,10 @@ export class ReplaySession{
     this.settings=settings
     this.toast=toast
     this.audio=audio
-    this.reader=new TapeReader(tape)
+    this.reader=replayReader(tape)
     this.director=view.director(tape)
-    this.heading=view.chaseHeading
+    if(!tape.battle)this.ink=view.world?.paths?.capture?.()
+    this.restoreChase=saveChase(view)
     this.quality=view.budget.step
     this.index=director
     this.rateIndex=rates.indexOf(1)
@@ -151,9 +161,14 @@ export class ReplaySession{
     this.shown.textContent=number(t)
     this.slider.setAttribute('aria-valuetext',number(t))
     this.progress.style.setProperty('--played',(t-this.tape.start)*100/(this.tape.tick-this.tape.start)+'%')
-    const reading=Math.round(v.speed)+' km/h  ·  '+(v.gear===-1?'R':v.gear)+'  ·  '+Math.round(v.s)+' m'
+    const race=this.reader.source
+    const location=this.tape.battle?'Lap '+race.lap+' / '+race.lastLap:
+      t>=this.tape.resultTick?(this.tape.retired?'Retired':'Finish'):Math.round(v.s)+' m'
+    const reading=Math.round(v.speed)+' km/h  ·  '+(v.gear===-1?'R':v.gear)+'  ·  '+location
     if(this.speed.textContent!==reading)this.speed.textContent=reading
-    const i=this.moments.findIndex(m=>t>=m.tick-.3*ticksPerSecond&&t<m.tick+1.4*ticksPerSecond)
+    // Close shunts can fall inside one label's linger time. At each pin
+    // show the corresponding event even if the previous one is still hot.
+    const i=activeMoment(this.moments,t)
     if(i!==this.current){
       this.pins[this.current]?.removeAttribute('aria-current')
       this.pins[i]?.setAttribute('aria-current','true')
@@ -161,18 +176,22 @@ export class ReplaySession{
       this.current=i
     }
   }
+  stopSound(){
+    this.audio.stop()
+    this.fieldAudio?.dispose()
+  }
   pause(){
     if(!this.playing)return
     this.playing=false
     this.dirty=true
-    this.audio.stop()
+    this.stopSound()
     this.update()
   }
   goto(position){
     this.target=-1
     this.position=clamp(Math.round(position),this.tape.start,this.tape.tick)
     this.seek=true
-    this.audio.stop()
+    this.stopSound()
   }
   jump(index){
     const m=this.moments[index]
@@ -235,12 +254,12 @@ export class ReplaySession{
     const previous=this.tick
     this.tick=Math.round(this.position)
     const change=this.tick-previous
-    const v=this._vehicle=change||this.seek?this.reader.atTick(this.tick):this.vehicle
     const cut=this.seek||t.cuts.some(at=>at>previous&&at<=this.tick)
     if(cut){
-      this.audio.stop()
-      this.view.preroll(t,this.tick)
+      this.stopSound()
+      this.view.preroll(t,this.tick,this.reader)
     }
+    const v=this._vehicle=change||cut?this.reader.atTick(this.tick):this.vehicle
     if(this.position>=t.tick)this.pause()
     // After a cut, fill one nine-sample temporal cycle on the still pose.
     // The car, spray, shutter and replay clock all stay on the same step.
@@ -251,9 +270,14 @@ export class ReplaySession{
     const {mode,shot}=this.index===director?this.director.at(this.tick):{mode:this.index}
     if(this.previousShot!==shot||this.dirty)this.view.frame=0
     this.previousShot=shot
+    this.reader.present?.(this.view)
     this.view.draw(v,mode,cut?0:change/ticksPerSecond,this.settings.shake,shot,this.playing?dt:0)
     this.seek=this.dirty=false
-    if(this.playing)this.audio.update(v,this.view.car.sound,v.excursion?2:insideMode(mode),v.excursion?null:shot?.mic,this.rate)
+    if(this.playing){
+      const inside=v.excursion?2:insideMode(mode),mic=v.excursion?null:shot?.mic
+      this.audio.update(v,this.view.car.sound,inside,mic,this.rate,this.view)
+      this.fieldAudio?.update(this.audio,this.view,inside===0,this.rate,mic)
+    }
     this.updateTime()
     if(this.capture&&!this.settle){
       this.capture=false
@@ -265,8 +289,12 @@ export class ReplaySession{
     this.desk?.close()
     this.pause()
     document.body.classList.remove('noFrame')
-    this.view.preroll(this.tape,this.tape.tick)
-    this.view.chaseHeading=this.heading
+    if(!this.tape.battle){
+      const {retired,tick,resultTick}=this.tape
+      this.view.preroll(this.tape,retired?tick:resultTick??tick)
+      if(this.ink)this.view.world.paths.restore(this.ink)
+    }
+    this.restoreChase()
     this.view.budget.step=this.quality
     this.view.budget.restart()
   }

@@ -4,6 +4,7 @@ import {bayResponse,hatchGap,LoadBaySound} from '../src/loadBaySound.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
+import {parts} from '../src/parts.js'
 import {Sound,perspective} from '../src/audio.js'
 import {cues,instruments,loadVoices} from '../src/recordings.js'
 import {Vehicle,neutralInput} from '../src/physics.js'
@@ -481,4 +482,109 @@ test('countdown and menu keys play directly at the master and respect mute in sl
   assert.deepEqual(heard,keys.map(k=>[s.voices.clips[k],k==='green'?1.28:1]))
   assert.equal(s.running,false)
   assert.doesNotThrow(()=>new Sound().ui('count'))
+})
+
+test('tempered panes and loose doors open the cabin to air on the correct side',()=>{
+  const {s,sources,events}=build(),v=new Vehicle(stages[2],cars[0].dynamics)
+  const {glass,air}=s.voices.clips
+  const leaks=()=>sources.filter(a=>a.clip===air).slice(1)
+  const step=(cam=0)=>{v.elapsed+=.045;s.update(v,cars[0].sound,cam)}
+  v.u=23
+  v.condition.screen=1
+  v.condition.corners[0].pane=.6
+  step()
+  assert.equal(leaks().length,0)
+  const shut=s.cabin.frequency.value
+  v.condition.corners[0].pane=1
+  step()
+  assert.ok(s.cabin.frequency.value>shut+3000)
+  assert.ok(leaks().length===1&&leaks()[0].ch.gain.value>.2)
+  assert.equal(leaks()[0].dest,s.weatherBus)
+  assert.ok(events.find(e=>e[0]===glass)[4]<0)
+  step();step(1)
+  assert.equal(leaks()[0].ch.gain.value,0)
+  step()
+  assert.equal(events.filter(e=>e[0]===glass).length,1)
+  v.condition.rightQuarter=.97
+  step()
+  assert.equal(events.filter(e=>e[0]===glass).length,2)
+  assert.ok(events.findLast(e=>e[0]===glass)[4]>0)
+  const [l,r]=leaks()
+  assert.ok(r.ch.gain.value>0&&r.ch.gain.value<l.ch.gain.value)
+  assert.notEqual(l.offset,r.offset)
+  v.condition.doors=[null,null,{angle:.66,loose:true,rate:.45},null]
+  step()
+  assert.ok(r.ch.gain.value>l.ch.gain.value*.65)
+  v.elapsed-=.25
+  v.condition.rearScreen=1
+  step();step()
+  assert.equal(events.filter(e=>e[0]===glass).length,2)
+  service(v)
+  step()
+  assert.equal(s.cabin.frequency.value,shut)
+  assert.equal(l.ch.gain.value+r.ch.gain.value,0)
+})
+
+test('only losing the actual engine cover brightens the inlet',()=>{
+  for(const entry of cars){
+    const {s}=build(),v=new Vehicle(stages[2],entry.dynamics)
+    const update=()=>{v.elapsed+=.05;s.update(v,entry.sound,2);return s.inlet.frequency.value}
+    const sealed=update()
+    v.condition.missing=entry.sound.rearEngine?parts.bonnet:parts.boot
+    assert.equal(update(),sealed,entry.id)
+    v.condition.missing|=parts.boot|parts.bonnet
+    assert.ok(update()>sealed*1.35,entry.id)
+  }
+})
+
+test('differential load reversal survives repeated frames, without chatter on shifts, seeks or a standstill',()=>{
+  const pickup=cars.find(c=>c.dynamics.driven==='4x4')
+  const {s,events}=build(),v=new Vehicle(stages[2],pickup.dynamics)
+  const {loose,catch:dog}=s.voices.clips
+  const take=clip=>events.filter(e=>e[0]===clip)
+  v.u=17
+  function input(force,dt=.09){
+    v.shaftForce=v.spec.mass*force
+    v.elapsed+=dt
+    s.update(v,pickup.sound,0)
+    s.update(v,pickup.sound,0)
+  }
+  for(const p of [2,.84,.12,-.15,.016,.03,-1])input(p)
+  assert.equal(take(loose).length,1)
+  assert.equal(take(loose)[0][5],s.engineBus)
+  input(1)
+  v.clutch=.11
+  input(-1)
+  v.clutch=0
+  input(1);input(-1,-.38)
+  assert.equal(take(loose).length,1)
+  v.drive.coupled=!v.drive.coupled
+  input(.01)
+  assert.equal(take(dog).length,1)
+  v.u=0;v.drive.coupled=!v.drive.coupled
+  input(1)
+  for(let i=0;i<12;i++)input(-1)
+  assert.equal(take(loose).length,1)
+  assert.equal(take(dog).length,1)
+})
+
+test('washing in the dry plays one pump then the two softer wetted passes',()=>{
+  const {s,events}=build(),v=new Vehicle(stages[2],cars[0].dynamics)
+  const {swish,washer}=s.voices.clips
+  function update(){s.update(v,cars[0].sound,0)}
+  v.wiper.mode=2
+  update()
+  v.wiper.wash()
+  for(let i=0;i<230;i++){v.wiper.step(1/120,0);v.elapsed+=1/120;update()}
+  const jets=events.filter(e=>e[0]===washer)
+  assert.equal(jets.length,1)
+  assert.equal(jets[0][5],s.weatherBus)
+  assert.equal(events.filter(e=>e[0]===swish).length,2)
+  v.wiper.cycle()
+  v.wiper.cycle()
+  v.wiper.step(.04,0)
+  update()
+  const brushes=events.filter(e=>e[0]===swish)
+  assert.equal(brushes.length,3)
+  assert.ok(brushes[0][1]===brushes[1][1]&&brushes[0][1]<brushes[2][1])
 })

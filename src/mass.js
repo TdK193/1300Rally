@@ -1,3 +1,5 @@
+import {parts} from './parts.js'
+
 // Coordinates use the same metre frame as the 3D model (nose at -Z).
 // FIA 5496 p.2 gives 860 kg with spare and fluids, no petrol or tools.
 // The Renault 12 saloon's 525/375 kg running-order split is the reference
@@ -77,6 +79,92 @@ export function weigh(key='standard',litres=18,crew=150){
   return out
 }
 
+// Approximate assembly masses in kg including the competition tubes,
+// the Break's window glass, the pickup latch and the Raid winch guard.
+export function assemblyMass(d,bit){
+  if(bit===parts.front)return (d.raid?25:9)+(d.battle?6:0)
+  if(bit===parts.back)return (d.pickup?12:7)+(d.battle?6:0)
+  if(bit===parts.bonnet)return d.rearEngine?10:14
+  if(bit===parts.boot)return d.pickup?15:d.estate?23:10
+  return bit===parts.wing?4:6
+}
+
+// Rest stations measured from the donor meshes, rounded for the fittings
+// and brackets. Each tuple is [Z aft, Y up, local squared yaw radius] in
+// metres and m². A bent or open lid still leaves with the same mass.
+const saloon={
+  [parts.front]:[-2.04,.43,.12],[parts.back]:[2.163,.441,.217],
+  [parts.bonnet]:[-1.512,.857,.226],[parts.boot]:[1.931,.86,.193],
+  [parts.wing]:[2.09,.995,.186],rail:[0,.327,.228,.841],
+  push:[-2.095,.358,.268],guard:[2.263,.391,.265]
+}
+const pickup={
+  [parts.front]:[-2.095,.509,.264],[parts.back]:[2.227,.468,.441],
+  [parts.bonnet]:[-1.618,.935,.228],[parts.boot]:[2.262,.843,.136],
+  [parts.wing]:[2.345,1.151,.201],rail:[0,.381,.257,.851],
+  push:[-2.25,.418,.292],guard:[2.395,.444,.287]
+}
+const stations={
+  gordini:{...saloon,[parts.front]:[-2.005,.396,.19]},
+  break:{...saloon,[parts.back]:[2.189,.44,.224],[parts.boot]:[2.069,.833,.135],
+    [parts.wing]:[1.862,1.46,.138]},
+  sport:{
+    [parts.front]:[-1.878,.459,.25],[parts.back]:[2.01,.535,.308],
+    [parts.bonnet]:[-1.397,.873,.231],[parts.boot]:[1.868,.914,.197],
+    [parts.wing]:[1.947,1.107,.186],rail:[0,.327,.196,.841],
+    push:[-1.97,.442,.268],guard:[2.13,.496,.265]
+  },
+  eleven:{
+    [parts.front]:[-1.821,.387,.201],[parts.back]:[1.961,.427,.218],
+    [parts.bonnet]:[-1.314,.854,.295],[parts.boot]:[1.649,.903,.165],
+    [parts.wing]:[1.871,1.024,.167],rail:[0,.298,.228,.777],
+    push:[-1.875,.358,.223],guard:[2.061,.391,.222]
+  },
+  pickup,raid:{...pickup,[parts.front]:[-2.026,.468,.229],[parts.back]:[2.237,.464,.426]}
+}
+
+const sheet=parts.front|parts.back|parts.bonnet|parts.boot
+const competition=sheet|parts.left|parts.right|parts.wing
+// Rebuild from the intact moments in stable bit order. A replay fork can
+// share this immutable snapshot until a different set of panels departs.
+// Wheels are unsprung: their hub and tyre share a per-axle mass in solveRide.
+// Removing that mass here alone would incorrectly lighten the sprung body.
+export function refreshMass(v){
+  const c=v.spec
+  if(!c.loads)return
+  const bits=v.condition.missing&(c.battle?competition:sheet)
+  if(bits===(c.loads.missing||0))return
+  const intact=c.loads.intact||Object.freeze({...c.loads})
+  const m={...intact,intact,missing:bits,lateral:0}
+  const shape=stations[c.raid?'raid':intact.key]||saloon
+  function remove(kg,[z,y,r2,width=0],side=0){
+    const x=side*width
+    m.dryMass-=kg
+    m.moment-=kg*z
+    m.vertical-=kg*y
+    m.lateral-=kg*x
+    m.polar-=kg*(z*z+x*x+r2)
+  }
+  for(let mask=bits;mask;mask&=mask-1){
+    const bit=mask&-mask,kg=assemblyMass(c,bit)
+    const guard=c.battle&&(bit===parts.front?shape.push:bit===parts.back?shape.guard:null)
+    if(guard)remove(6,guard)
+    remove(kg-(guard?6:0),shape[bit]||shape.rail,bit===parts.left?-1:1)
+  }
+  const oldZ=c.cgZ,r=v.ride,offset=r?.offset
+  c.loads=bits?Object.freeze(m):intact
+  applyFuel(c,v.litres??intact.litres)
+  if(!r||!c.suspension)return
+  sprung(c,r)
+  // Maintain the axle midpoint velocity and each suspension mount's
+  // position as the reference moves. Never apply a second impact impulse.
+  if(!v.excursion){
+    v.v+=(oldZ-c.cgZ)*v.rate
+    r.height+=(offset-r.offset)*r.pitch
+    r.velocity+=(offset-r.offset)*v.pitchRate
+  }
+}
+
 export function applyFuel(c,litres){
   const {dryMass,moment,vertical,polar}=c.loads
   const t=c.loads.tank||tank
@@ -85,7 +173,8 @@ export function applyFuel(c,litres){
   const z=c.cgZ=(moment+t.z*f)/mass
   c.frontShare=.5-z/(c.wheelbase||wheelbase)
   c.cgHeight=(vertical+t.y*f)/mass
-  c.inertia=polar+f*(square(t.z)+.093)-mass*square(z)
+  c.cgX=(c.loads.lateral||0)/mass
+  c.inertia=polar+f*(square(t.z)+.093)-mass*(square(z)+square(c.cgX))
 }
 
 // Integrate fuel use from positive engine work plus carburettor idle flow.
@@ -97,7 +186,11 @@ export function consumeFuel(v,dt){
   const power=Math.max(0,v.drive.kilowatts||0)
   v.litres=Math.max(0,v.litres-dt*(.94+.412*power)/3600)
   applyFuel(c,v.litres)
-  const k=c.suspension,r=v.ride
+  sprung(c,v.ride)
+}
+
+function sprung(c,r){
+  const k=c.suspension
   r.sprung=c.mass-2*(k.front.mass+k.rear.mass)
   r.share=(c.mass*c.frontShare-2*k.front.mass)/r.sprung
   r.offset=(.5-r.share)*c.wheelbase

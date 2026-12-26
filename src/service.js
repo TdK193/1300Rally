@@ -26,7 +26,9 @@ export function inspection(v){
       ${reading('Oil',Math.round(c.oil*100)+'%',c.sump>.01||c.pressure<.56)}
       ${reading('Brakes',Math.round(100-c.corners.reduce((n,w,i)=>n+w.hose*(i%2?16:34),0))+'%',c.corners.some(w=>w.hose>.04))}
     </div>
-    ${c.failure?`<section class="workSheet dead">
+    ${v.track.circuit?`<section class="workSheet">
+      ${work.map(([name])=>`<p>${name}</p>`).join('')}
+      <small>No repairs in Rally Battle. Mechanical failure ends your run.</small></section>`:c.failure?`<section class="workSheet dead">
       <p>Beyond roadside repair</p>
       <small>${v.track.name} · ${(v.s/1000).toFixed(2)} km. Restart this stage to return to the start in its original condition.</small>
     </section>`:work.length?`<section class="workSheet">

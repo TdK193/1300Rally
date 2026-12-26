@@ -1,3 +1,5 @@
+import {sidePaint,topPaint,gatePaint,hatchPaint} from '../battle/paint.js'
+import {wheelSpec} from '../battle/wheels.js'
 import {paintQuarters,paintRoof,paintTail} from './breakPaint.js'
 import {coatSides,coatTop} from '../coachworks/colours.js'
 import {competitionDeck,competitionDoors} from './r100.js'
@@ -82,8 +84,11 @@ export function deck(vertical=false,entry) {
   return texture(1024,vertical?512:2048,(c,w,h)=>{
     c.fillStyle=entry?.colour||ivory
     c.fillRect(0,0,w,h)
-    if(entry?.family)return coatTop(c,w,h,entry,vertical)
-    if(entry?.estate){
+    if(entry?.battle){
+      if(!vertical)topPaint(c,w,h,entry)
+      if(entry.family)return
+    }else if(entry?.family)return coatTop(c,w,h,entry,vertical)
+    else if(entry?.estate){
       if(!vertical)paintRoof(c,w,h,entry)
     }else if(entry?.works)competitionDeck(c,w,h,vertical,entry.gordini)
     else if(entry?.id==='tour'){
@@ -153,7 +158,13 @@ function bumperSkin(clean) {
 
 // Molded lettering and bead ribs are integral to the sidewall and turn
 // with the tire. The center is hidden by the pressed steel wheel.
-function sidewall(raid=false) {
+export function tyreWords(entry) {
+  const size=entry?.battle?entry.tyreWidth===.195?'195/70 R14':entry.tyreWidth===.165?'165/75 R13':'185/65 R13':'155 R 13'
+  return entry?.raid?['CARPAȚI','GRAVEL','215/70 R15','ROMÂNIA']:['VICTORIA','RADIAL',size,'ROMANIA']
+}
+
+function sidewall(entry) {
+  const raid=entry?.raid,words=tyreWords(entry)
   return texture(1024,1024,(c,w,h)=>{
     const rng=seeded(5721)
     c.fillStyle='#32312e'
@@ -174,7 +185,7 @@ function sidewall(raid=false) {
       c.stroke()
     }
     for(let i=0;i<4;i++) {
-      const word=(raid?['CARPAȚI','GRAVEL','215/70 R15','ROMÂNIA']:['VICTORIA','RADIAL','155 R 13','ROMANIA'])[i]
+      const word=words[i]
       const size=i%2===0?47:35
       for (let k=0;k<word.length;k++) {
         c.save()
@@ -220,8 +231,11 @@ function livery(s,entry) {
     c.fillStyle=entry?.colour||ivory
     c.fillRect(0,0,w,h)
     const p=z=>2.4-s*z
-    if(entry?.family)return coatSides(c,w,h,s,entry)
-    if(entry?.estate)paintQuarters(c,w,h,s,entry)
+    if(entry?.battle){
+      sidePaint(c,w,h,s,entry)
+      if(entry.family)return
+    }else if(entry?.family)return coatSides(c,w,h,s,entry)
+    else if(entry?.estate)paintQuarters(c,w,h,s,entry)
     else if(entry?.works)competitionDoors(c,w,h,s,entry.gordini)
     else if(entry?.id==='tour')tourDoors(c,w,h,s)
     else if(!entry?.roadTrim){
@@ -297,7 +311,7 @@ function livery(s,entry) {
   })
 }
 
-function enamelBadge(family) {
+export function enamelBadge(family) {
   return texture(256,320,(c,w,h)=>{
     if(family==='sport'||family==='pickup'){
       const truck=family==='pickup'
@@ -333,7 +347,7 @@ function enamelBadge(family) {
   })
 }
 
-function plate(tour,classic,works,gordini,registration,family) {
+export function plate(tour,classic,works,gordini,registration,family) {
   return texture(1024,232,(c,w,h)=>{
     if(family==='pickup'){
       c.fillStyle=paper;c.fillRect(0,0,w,h)
@@ -356,7 +370,7 @@ function plate(tour,classic,works,gordini,registration,family) {
   })
 }
 
-function spotLens() {
+export function spotLens() {
   return texture(384,384,(c,w,h)=>{
     c.translate(w*.5,h*.5)
     c.scale(w*.5,h*.5)
@@ -394,7 +408,7 @@ function spotLens() {
   })
 }
 
-function prism() {
+export function prism() {
   return texture(320,192,(c,w,h)=>{
     const g=c.createRadialGradient(w/2,h/2,4,w/2,h/2,w*.61)
     for(const [f,v] of [[0,'#fffede'],[.14,'#eeeecc'],[.31,'#b9b2a1'],[.4,'#e5e3d6'],[.61,'#989391'],[.88,'#6a605e'],[1,'#433836']]) g.addColorStop(f,v)
@@ -446,10 +460,11 @@ export function paint(entry) {
   const gordini=!!entry?.gordini
   const plates=plate(tour,classic,works,gordini,entry?.registration,entry?.family)
   return {
-    family:entry?.family,raid:!!entry?.raid,estate:!!entry?.estate,rack:entry?.rack?entry.id:null,
+    family:entry?.family,battle:!!entry?.battle,raid:!!entry?.raid,estate:!!entry?.estate,rack:entry?.rack?entry.id:null,
     hatch:entry?.estate?makePaint('Tailgate enamel',texture(1536,768,(c,w,h)=>{
       c.fillStyle=entry.colour;c.fillRect(0,0,w,h)
-      paintTail(c,w,h,entry)
+      if(entry.battle)hatchPaint(c,w,h,entry)
+      else paintTail(c,w,h,entry)
       shade(c,w*.5,h*.411,w*.267,h*.125,.48)
       shade(c,w*.5,h*.601,w*.84,h*.152,.52)
       for(const s of [-1,1]){
@@ -457,6 +472,8 @@ export function paint(entry) {
         shade(c,w*(.5+s*.174),h*.422,w*.065,h*.119,.57)
       }
     })):null,
+    battleGate:entry?.battle&&entry.family==='pickup'?
+      makePaint('Battle tailgate',texture(1024,320,(c,w,h)=>gatePaint(c,w,h,entry))):null,
     classic,tour,works,gordini,lettering:tour?tourVisor():null,
     deck:makePaint(entry?.family?entry.model+' upper panels':entry?.estate?'Break bonnet and roof':classic?'Carmin bonnet and roof':tour?'Tour bonnet and roof':'Racing stripes',deck(false,entry)),
     ends:makePaint('Front and rear valances',deck(true,entry)),
@@ -465,7 +482,8 @@ export function paint(entry) {
     ivory:makePaint(entry?.family?entry.model+' enamel':entry?.estate?'Break enamel':classic?'Carmin enamel':tour?'Tour enamel':gordini?'French blue enamel':works?'Cobalt enamel':'Ivory enamel',null,entry?.colour||ivory),
     red:material('Signal red',red,.26,.16),
     trim:material('Satin aluminum',0xc7c5c0,.29,.76,{envMapIntensity:1.2}),
-    rim:entry?.raid?material('Powder coated rally wheel',0xebeadc,.316,.428):works?material('Cast magnesium',0xd6c6a9,.386,.65):classic?material('Silver steel wheel',0xc2c3bd,.39,.57):
+    rim:entry?.battle?material(wheelSpec(entry).finish,wheelSpec(entry).colour,.344,.43):
+      entry?.raid?material('Powder coated rally wheel',0xebeadc,.316,.428):works?material('Cast magnesium',0xd6c6a9,.386,.65):classic?material('Silver steel wheel',0xc2c3bd,.39,.57):
       material('Stamped steel wheel',0xffffff,.315,.66,{map:stampedSteel()}),
     cap:classic?polished('Domed hubcap',0xe8ecef,.132):null,
     bumper:polished('Chrome with road dust',0xffffff,.137,bumperSkin(classic)),
@@ -496,7 +514,7 @@ export function paint(entry) {
     amber:makeLens('Turn indicators',0xff7004),
     clear:makeLens('Clear lenses',0xd1d1be),
     ...lampsFor(entry?.family),
-    tire:material('Tire compound',0xffffff,.82,.02,{map:sidewall(entry?.raid)}),
+    tire:material('Tire compound',0xffffff,.82,.02,{map:sidewall(entry)}),
     tread:material('Tread edge',0x302d28,.84)
   }
 }

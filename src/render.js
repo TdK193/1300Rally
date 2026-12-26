@@ -4,6 +4,7 @@ import {DrivingMirrors} from './rearview.js'
 import {GaragePanels} from './garagePanels.js'
 import {lightWorkshop} from './workshopLight.js'
 import {followFall,liftEye} from './fieldCamera.js'
+import {ChaseClearance} from './chaseClearance.js'
 import {CrashEffects} from './fragments.js'
 import {perch,shoulderView,insideMode} from './drivingViews.js'
 import {windscreenBand} from './visibility.js'
@@ -21,17 +22,19 @@ import { Spray } from './weather.js'
 import { Drizzle } from './rain.js'
 import { LensBloom } from './lenses.js'
 import { TitleScene } from './title.js'
-import { Optics } from './optics.js'
+import { Optics,FogLens } from './optics.js'
 import { clamp } from './stages.js'
 import { localWeather,sunVector } from './climate.js'
 import { Daylight,shadowWindow } from './daylight.js'
 import { rearStudy,frameSubject,placeCar } from './photography.js'
 import { Still } from './still.js'
 import { RallyDirector } from './director.js'
-import { TapeReader,ticksPerSecond } from './replay.js'
+import { replayReader,ticksPerSecond } from './replay.js'
 import { FrameBudget } from './graphics.js'
 import { Ghost,ghostLayer } from './ghost.js'
 import {RoadsideProbe,reflectionLayer} from './world/probe.js'
+import {shadeLoose} from './world/vehicleShadows.js'
+import {setSunDisc} from './world/shadow.js'
 
 const V=T.Vector3
 function lights(scene,garage=false){
@@ -40,12 +43,16 @@ function lights(scene,garage=false){
   const l=garage?4:40
   Object.assign(sun.shadow.camera,{near:1,far:garage?16:300,left:-l,right:l,top:l,bottom:-l})
   sun.shadow.camera.updateProjectionMatrix()
-  sun.shadow.mapSize.setScalar(garage?1536:2048);sun.shadow.normalBias=garage?.0019:1.04*(2*l/sun.shadow.mapSize.x);sun.shadow.bias=garage?-.000004:-.000075
+  sun.shadow.mapSize.setScalar(garage?1536:2048)
+  sun.shadow.normalBias=garage?.0019:.66*(2*l/sun.shadow.mapSize.x)
+  sun.shadow.bias=garage?-.000004:-.000037
+  setSunDisc(sun,garage?.026:.006)
   sun.castShadow=true
   scene.add(sun,sun.target,new T.HemisphereLight(0xfffbef,0x8c8172,garage?1.03:1.55))
   return sun
 }
-const maps={bicaz:'/env/fields.hdr',dobrogea:'/env/steppe.hdr',balea:'/env/rainfront.hdr',santa:'/env/autumn.hdr',apuseni:'/env/fields.hdr'}
+const maps={bicaz:'/env/fields.hdr',dobrogea:'/env/steppe.hdr',balea:'/env/rainfront.hdr',
+  santa:'/env/autumn.hdr',apuseni:'/env/fields.hdr',transalpina:'/env/fields.hdr'}
 const cache=new Map()
 function lighting(id){
   if(!cache.has(id)){
@@ -72,6 +79,7 @@ function studio(environment){
   scene.add(service)
   const concrete=new T.MeshStandardMaterial({color:0x32383b,metalness:.08,roughness:.71})
   const footprint=scene.userData.footprint=new T.Vector2()
+  scene.userData.hull=new T.Vector4()
   concrete.onBeforeCompile=shader=>{
     shader.uniforms.axles={value:footprint}
     shader.vertexShader='varying vec2 bay;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
@@ -199,6 +207,8 @@ export class RallyRenderer {
     if(this.car===car)return
     const [pair]=await Promise.all([this.fleet.load(car),this.ready])
     const [exterior,cockpit]=pair
+    this.ext?.loose?.clear()
+    this.ext?.loose?.removeFromParent()
     this.ext?.root.removeFromParent()
     this.ghost?.dispose()
     this.ghost=null
@@ -208,6 +218,7 @@ export class RallyRenderer {
     }
     this.fleet.select(car,pair)
     this.ext=exterior;this.cockpit=cockpit;this.car=car
+    this.cockpit.bindExterior?.(exterior)
     this.cockpit.scene.environment=this.env
     this.cockpit.scene.environmentIntensity=.48
     this.cockpit.resize(this.aspect)
@@ -246,21 +257,30 @@ export class RallyRenderer {
   }
   // Restore spray and contact marks from a brief run-up to the requested
   // instant. No rendered frames are needed to lay down the tyre tracks.
-  preroll(tape,end){
+  preroll(tape,end,reader=replayReader(tape)){
     this.frame=0
     this.chaseHeading=null
     this.spray.clear()
     this.world.paths?.clear()
-    const reader=new TapeReader(tape),car=new T.Object3D()
-    const start=Math.max(end-ticksPerSecond*3,tape.start,tape.cuts.findLast(t=>t<=end)??0)
+    // Transport and export pass their own independent reader. The final
+    // warm-up step is also the first picture, even after a recovery.
+    const car=new T.Object3D()
+    // Ghost transforms prime every tyre plume without moving a live mesh
+    // or committing six animated bodies for each warm-up sample.
+    const warm=tape.battle?{rivals:Array.from({length:5},()=>({root:new T.Object3D()}))}:null
+    const start=Math.max(end-ticksPerSecond*(warm?1.3:3),tape.start,tape.cuts.findLast(t=>t<=end)??0)
     const post=!!this.optics&&this.quality==='high'
     let last=start
     for(let i=start;i<=end;i=Math.min(end,i+(end-i>144?10:4))){
       const v=reader.atTick(i)
-      this.world.paths?.update(v.s,v.view)
+      if(warm){
+        warm.race=reader.field
+        this.world.paths.field(warm.race)
+        for(let j=0;j<5;j++)placeCar(warm.rivals[j].root,warm.race.entries[j+1].vehicle)
+      }else this.world.paths?.update(v.s,v.view)
       if(i>end-156){
         placeCar(car,v)
-        this.spray.update(car,v,0,(i-last)/ticksPerSecond,this.r.domElement,this.cam,this.sunVector,post,this.quality)
+        this.spray.update(car,v,0,(i-last)/ticksPerSecond,this.r.domElement,this.cam,this.sunVector,post,this.quality,warm)
       }
       if(i===end)break
       last=i
@@ -283,6 +303,9 @@ export class RallyRenderer {
     this.lastInteraction=performance.now()/1000
     this.studio.add(this.ext.root)
     this.studio.userData.footprint.set(this.car.dynamics.track/2,this.car.dynamics.wheelbase/2)
+    const {halfWidth,halfLength,tyreWidth}=this.car.dynamics
+    const bounds=this.ext.root.userData.shutterBounds
+    this.studio.userData.hull.set(halfWidth,halfLength,bounds?(bounds.w+bounds.z)*.5:0,tyreWidth)
     this.ext.root.visible=true;this.ext.root.position.set(0,-.002,0);this.ext.root.rotation.set(0,0,0)
 
     this.ext.update({...this.panels.pose,steer:this.fixed?0:.12,occupied:false})
@@ -300,6 +323,7 @@ export class RallyRenderer {
     document.querySelectorAll('.angles button').forEach(btn=>btn.setAttribute('aria-pressed',String(btn.dataset.act==='angle:'+angle)))
   }
   studioFrame(cam){
+    this.studio.userData.floorLight?.(this.r,cam,this.quality,this.ext.root,this.panels.pose)
     this.r.clear()
     if(this.optics&&this.quality==='high')this.optics.drawInterior(this.r,this.studio,cam,true)
     else this.r.render(this.studio,cam)
@@ -363,11 +387,11 @@ export class RallyRenderer {
       room.visible=!below&&!this.wall.visible
       this.studio.environment=room.visible?photo:neutral
       if(room.visible){
-        this.studio.environmentIntensity=engine?.93:1.04
+        this.studio.environmentIntensity=engine?.93:.968
         key.position.set(3.92,5.61,-2.36)
         key.intensity=engine?2.16:1.88
-        rim.position.set(-3.3,1.66,1.7)
-        rim.intensity=engine?1.52:1.07
+        rim.position.set(-2.51,1.78,3.54)
+        rim.intensity=engine?1.52:.88
       }else rim.position.set(1,1,1.8)
     }
     if(this.fixed===8){
@@ -395,12 +419,13 @@ export class RallyRenderer {
       c.rotation.set(-.468+this.orbitY,this.orbit,0,'YXZ')
       c.fov=clamp(2*Math.atan(.696/this.aspect)*180/Math.PI,43.5,78)*this.zoom
       c.aspect=this.aspect;c.updateProjectionMatrix()
-      car.scene.environment=this.env
+      car.scene.environment=photo??this.env
       car.scene.environmentIntensity=.51
-      car.scene.background=this.env
-      car.scene.backgroundBlurriness=.026
-      car.scene.backgroundIntensity=.64
-      car.lightCabin?.(new V(-2,3,-2),2.13,new T.Color(0xfff9f2),1.58)
+      car.scene.background=car.scene.environment
+      car.scene.backgroundBlurriness=photo?.052:.026
+      car.scene.backgroundIntensity=photo?.39:.64
+      car.scene.environmentRotation.y=0
+      car.lightCabin?.(key.position,1.66,key.color,1.32)
       car.update({steeringAngle:.274,shake:0})
       car.mirror.visible=false
       if(car.outside)car.outside.visible=false
@@ -449,7 +474,7 @@ export class RallyRenderer {
       scene.fog=new T.FogExp2(climate.fog,climate.density)
       scene.background=scene.fog.color
       const [lightMap,elevation,stones,wood,trees,yards,faces]=await Promise.all([
-        this.light?this.studio.environment:lighting(track.id),loadRange(track),stoneLibrary(),forest?woodLibrary():null,
+        this.light?this.studio.environment:lighting(track.id==='brasov'?'balea':track.id==='berca'?'dobrogea':track.id),loadRange(track),stoneLibrary(),forest?woodLibrary():null,
         crownLibrary(),track.id==='apuseni'?yardLibrary():null,track.layby?null:spectatorLibrary()
       ])
       scene.environment=lightMap
@@ -476,10 +501,10 @@ export class RallyRenderer {
       // Image decoding finishes before the timed countdown begins.
       await this.world.ready
       this.world.prepare(this.r)
-      this.spray=new Spray(scene,climate,this.car.dynamics)
+      this.spray=new Spray(scene,this.illumination.live,this.car.dynamics)
       this.crash=new CrashEffects(scene,this.world)
       this.halos=null
-      this.drizzle=climate.rain?new Drizzle(scene,climate,false,track):null
+      this.drizzle=climate.rain||climate.dynamic?new Drizzle(scene,climate,false,track):null
     }
     if(!this.halos||this.stageCar!==this.car){
       this.halos?.dispose()
@@ -490,6 +515,7 @@ export class RallyRenderer {
     this.cockpit.scene.environment=this.scene.environment
     this.cockpit.scene.environmentIntensity=.24
     this.ext.prepareStage?.()
+    this.ext.loose?.clear()
     this.spray.clear()
     this.scene.add(this.ext.root)
     if(this.ghost){
@@ -523,7 +549,9 @@ export class RallyRenderer {
 
     this.roadAhead.set(root.x+Math.sin(heading)*13,root.y,root.z-Math.cos(heading)*13)
     const refresh=this.aimSun(this.roadAhead,!this.frame)
-    if(this.chaseHeading==null||this.lastMode!==2||this.lastShot)this.chaseHeading=heading
+    const resetChase=this.chaseHeading==null||!this.holdChase&&(this.lastMode!==2||this.lastShot||cut)
+    this.holdChase=false
+    if(resetChase)this.chaseHeading=heading
     if(mode===2&&shot)shot.place(c,car,vehicle,this.world,shake)
     else if(falling)followFall(c,vehicle,this.world)
     else if(mode===2){
@@ -532,24 +560,28 @@ export class RallyRenderer {
       const slip=Math.atan2(vehicle.v,Math.max(3,Math.abs(vehicle.u)))
       const follow=heading+.59*slip
       this.chaseHeading+=Math.atan2(Math.sin(follow-this.chaseHeading),Math.cos(follow-this.chaseHeading))*(1-Math.exp(-4.86*dt))
-      const theta=this.chaseHeading,d=this.car.chase.distance+vel*.3
+      const theta=this.chaseHeading,d=this.car.chase.distance+vel*.3+(track.circuit?1.12:0)
+      const height=this.car.chase.height+(track.circuit?.95:0)
       const back=track.sample(s-d)
       const x=p.x-Math.sin(theta)*d,z=p.z+Math.cos(theta)*d
       const left=Math.cos(back.heading),across=Math.sin(back.heading)
       const lateral=(x-back.x)*left+(z-back.z)*across,limit=track.width*.5+.26
       const correction=vehicle.field?0:clamp(lateral,-limit,limit)-lateral
       const camber=(lateral+correction)*back.bank
-      c.position.set(x+left*correction,back.y+camber+this.car.chase.height+vel*.18+vibration*.58,z+across*correction)
+      c.position.set(x+left*correction,back.y+camber+height+vel*.18+vibration*.58,z+across*correction)
       if(vehicle.field){
-        c.position.y=p.y+this.car.chase.height+vel*.18+vibration*.58
+        c.position.y=p.y+height+vel*.18+vibration*.58
         liftEye(c.position,new V(p.x,p.y+.83,p.z),this.world,.65)
       }
-      const lead=clamp(heading-theta,-.42,.42)*.54
+      this.chaseClearance??=new ChaseClearance()
+      const close=this.chaseClearance.place(this.world,vehicle,root,c.position,dt,resetChase)
+      const lead=clamp(Math.atan2(Math.sin(heading-theta),Math.cos(heading-theta)),-.42,.42)*.54
       const target=theta+lead
       const leadY=vehicle.field?clamp(vehicle.field.grade*2.35,-.73,.45):p.slope*3.4
-      c.lookAt(p.x+Math.sin(target)*3.4,p.y+1.13+leadY+vel*.11,p.z-Math.cos(target)*3.4)
+      const ahead=3.4-3.08*close
+      c.lookAt(p.x+Math.sin(target)*ahead,p.y+1.13+leadY+vel*.11,p.z-Math.cos(target)*ahead)
       c.rotateZ((roll*.23-view.roll*.24+rumble*.074)*shake)
-      c.fov=45+vel*6
+      c.fov=(track.circuit?49:45)+vel*6+19*close
     }else{
       const hood=mode===1
       const {origin,rail:mount}=perch(vehicle.spec.loads?.key)
@@ -573,55 +605,76 @@ export class RallyRenderer {
     const film=shot?.film
     if(film)shot.expose(c,car,vehicle,view,r.domElement)
     else if(shot)frameSubject(c,shot)
-    const daylight=this.illumination.sample(s,view.rainClock)
+    const daylight=this.illumination.sample(s,view.rainClock,vehicle.climate)
+    const shade=this.bodyShade??=new V()
+    this.world.lightAt(root,shade,r.shadowMap.enabled)
     view.rearCabin=!!shot?.rearCabin
-    this.world.update(s,dt,c,this.quality,car,view,mode,lamps)
+    this.pack?.update(this,dt)
+    const sceneryMoved=this.world.update(s,dt,c,this.quality,car,view,mode,lamps,vehicle,this.pack)
+    this.world.updateSun?.(r,this.roadAhead,this.quality,view)
     let reflection=null
     if((car.visible||shoulder&&this.quality!=='low')&&this.probe)
       reflection=this.probe.capture(r,this.scene,this.world,root,this.quality,!this.frame||cut||mode!==this.lastMode)
     const rearPass=mode?0:this.mirrors.pass(this.frame,this.quality,cut||this.lastMode!==mode)
     if((car.visible||rearPass)&&this.probe){
       const soil=.21+.86*view.film.rear
-      this.ext.setFinish?.(reflection,this.climate.wetness,soil,lamps,view.cover)
+      this.ext.setFinish?.(reflection,daylight.wetness,soil,lamps,view.cover,shade)
     }
     this.ext.update(view,!!rearPass)
-    this.crash?.update(vehicle,car,film?shot.ray.time:0)
+    if(this.ext.loose){
+      if(this.ext.loose.parent!==this.scene)this.scene.add(this.ext.loose)
+      this.ext.loose.update(vehicle,this.world.ground,film?shot.ray.time:0)
+    }
+    if(this.world.lamps)shadeLoose(this.world.lamps,vehicle,this.pack?.race?.entries,c.position,
+      film?shot.ray.time:0,this.ext.loose?.panels)
+    this.crash?.update(vehicle,car,film?shot.ray.time:0,this.pack,this.ext.loose)
     this.drizzle?.update(c,dt,this.quality,r,car,vehicle,lamps,film?shot.ray:null,shot?.broadcast,this.world.lamps)
-    this.halos?.update(car,c,this.climate.wetness,view,mode,lamps)
+    this.halos?.update(car,c,daylight.wetness,view,mode,lamps)
     const post=!!this.optics&&this.quality==='high'
-    this.spray?.update(car,vehicle,mode,dt,r.domElement,c,this.sunVector,post,this.quality)
+    this.spray?.update(car,vehicle,mode,dt,r.domElement,c,this.sunVector,post,this.quality,this.pack)
     if(this.spray){
       const mist=this.spray.flecks
       mist.uniforms.shutter.value=film ? .0025 : .0128
       if(film)mist.uniforms.seconds.value+=shot.ray.time
     }
     const waterTier=this.preset==='auto'&&!film?this.budget.step:0
-    if(!falling&&Math.abs(vehicle.offset)<track.width*.5+4)this.world.reflect(r,c,s,this.quality,car,waterTier,mode===2)
-    // The cockpit pass hides the car. Reuse its stable scenery shadow map
-    // until the light frustum moves. Chase mode needs a new car shadow each frame.
-    r.shadowMap.autoUpdate=refresh||mode!==0||this.lastMode!==mode
+    if(!falling&&Math.abs(vehicle.offset)<track.width*.5+4){
+      const reflected=this.pack?.reflection(car,mode===2&&this.quality!=='low')??car
+      this.world.reflect(r,c,s,this.quality,reflected,waterTier,mode===2)
+    }
+    // The cockpit hides the shell but shed parts can still fly across
+    // the road. Cache scenery again as soon as the last piece settles.
+    r.shadowMap.autoUpdate=refresh||mode!==0||this.lastMode!==mode||!!this.pack||!!this.ext.loose?.changed||!!sceneryMoved
+    const band=!mode&&this.cropCabin!==false?windscreenBand(shoulder,this.aspect,glance):null
     if(post){
       if(cut||mode!==this.lastMode)this.budget.restart()
       const level=this.preset==='auto'&&(!shot||shot.broadcast)?this.budget.observe(realTime):0
-      const band=!mode&&this.cropCabin!==false?windscreenBand(shoulder,this.aspect,glance):null
       this.optics.draw(r,this.scene,c,this.sun,daylight,{
         vehicle,mode,focus:shot?.focus||0,aperture:shot?.aperture,car:mode?car:null,dt,blur:this.blur,band,level,
+        rivals:this.pack?.rivals,lamps:this.world.lamps,
         reset:!!film||!this.frame||cut||shot!==this.lastShot,film
       })
       this.spray.draw(r,c,this.optics.frames.before.texture)
       if(film)film.add(r,c)
-    }
-    else { r.clear();r.render(this.scene,c) }
+    }else if(daylight.inversion||daylight.dynamic){
+      this.fogLens??=new FogLens(r,this.optics?.mist)
+      this.fogLens.draw(r,this.scene,c,this.sun,daylight,this.world.lamps,this.quality==='low'?2:1,band)
+    }else { r.clear();r.render(this.scene,c) }
     r.shadowMap.autoUpdate=true
     if(!mode){
       // Draw the two small views after the road has updated the sun's
       // shadow map. This also covers a single paused frame after seeking.
-      if(rearPass)this.mirrors.capture(r,this.scene,this.world,this.ext,rearPass,this.mirrorFar)
+      if(rearPass){
+        const air=daylight.inversion||daylight.dynamic?{sun:this.sun,climate:daylight,lamps:this.world.lamps,
+          field:(post?this.optics:this.fogLens).mist.uniforms.banks.value}:null
+        this.mirrors.capture(r,this.scene,this.world,this.ext,rearPass,this.mirrorFar,air)
+      }
       if(this.cockpit.lightCabin){
         const forest=track.id==='santa',climate=daylight
         const light=this.sunVector.clone().applyQuaternion(car.quaternion.clone().invert())
         const roof=view.cover||0
-        this.cockpit.lightCabin(light,climate.sun*.89*(1-.88*roof),this.sun.color,climate.bounce*(forest?.87:1.04)*(1-.69*roof),
+        this.cockpit.lightCabin(light,climate.sun*.89*(1-.88*roof)*(1-shade.y),this.sun.color,
+          climate.bounce*(forest?.87:1.04)*(1-.69*roof)*(1-.68*shade.x),
           {car,climate,reflection,shadow:r.shadowMap.enabled?this.sun.shadow:null})
         this.cockpit.scene.environmentRotation.y=heading
       }

@@ -9,13 +9,31 @@ import {strike} from './damage.js'
 // only needs one cell lookup per physics tick.
 const cell=(x,z)=>Math.floor(x/9)*65536+Math.floor(z/9)
 const pad=2.52
+function insert(cells,o,dx,dz){
+  const {x,z}=o
+  const x0=Math.floor((x-dx)/9),x1=Math.floor((x+dx)/9)
+  const z0=Math.floor((z-dz)/9),z1=Math.floor((z+dz)/9)
+  for(let i=x0;i<=x1;i++)for(let j=z0;j<=z1;j++){
+    const n=i*65536+j
+    const bucket=cells.get(n)
+    if(bucket)bucket.push(o)
+    else cells.set(n,[o])
+  }
+}
 export class Course{
   constructor(ground,stream=null){
     this.stream=stream
+    this.terrain=ground
     this.stone=new StoneContact()
     this.ground=(x,z)=>this.stone.sample(x,z,ground(x,z))
     this.objects=[]
     this.cells=new Map()
+    this.foliage=new Map()
+  }
+  // Soft foliage never receives a solid prop ID, impulse or damage.
+  brush(x,z,bottom,top,radius,woody){
+    const reach=pad+radius
+    insert(this.foliage,{x,z,bottom,top,radius,woody},reach,reach)
   }
   post(base,r,h,material,mass=0,work=0){
     return this.add(base,r*2,r*2,h,0,material,mass,work,r)
@@ -34,14 +52,7 @@ export class Course{
     const o={x,y,z,a,b,h,co,si,heading,id,material,mass,work,radius}
     this.objects.push(o)
     const dx=Math.abs(co)*a+Math.abs(si)*b+pad,dz=Math.abs(si)*a+Math.abs(co)*b+pad
-    const x0=Math.floor((x-dx)/9),x1=Math.floor((x+dx)/9)
-    const z0=Math.floor((z-dz)/9),z1=Math.floor((z+dz)/9)
-    for(let i=x0;i<=x1;i++)for(let j=z0;j<=z1;j++){
-      const n=i*65536+j
-      const bucket=this.cells.get(n)
-      if(bucket)bucket.push(o)
-      else this.cells.set(n,[o])
-    }
+    insert(this.cells,o,dx,dz)
     return o
   }
   near(x,z){return this.cells.get(cell(x,z))}
@@ -102,7 +113,9 @@ function displace(v,p,dx,dz){
   }
   const co=Math.cos(p.heading),si=Math.sin(p.heading)
   v.offset+=dx*co+dz*si
-  v.s=clamp(v.s+dx*si-dz*co,v.track.entryLimit??-4,v.track.length-.001)
+  const s=v.s+dx*si-dz*co
+  v.s=v.track.circuit?s-v.track.length*Math.floor(s/v.track.length):
+    clamp(s,v.track.entryLimit??-4,v.track.length-.001)
 }
 
 export function breakLoose(v,o,nx,nz,ax,az,speed,drift,work){
@@ -222,11 +235,20 @@ export function collide(v){
   let x=v.field?.x??p.x+Math.cos(p.heading)*v.offset
   let z=v.field?.z??p.z+Math.sin(p.heading)*v.offset
   const items=course.near(x,z)
-  if(!items?.length)return
+  const brush=course.foliage?.get(cell(x,z))
+  if(!brush?.length&&v.roadContacts){
+    // A turn can carry us into an empty cell and back into the same
+    // crown. Release the previous contact even outside the foliage grid.
+    const {touch}=v.roadContacts
+    if(touch[0]||touch[1])touch[0]=touch[1]=null
+  }
+  if(!items?.length&&!brush?.length)return
   const y=(v.field?.y??p.y+v.offset*p.bank)+v.heave
   const theta=v.field?.heading??p.heading+v.yaw
   const co=Math.cos(theta),si=Math.sin(theta)
   const a=v.spec.halfWidth??.813,b=v.spec.halfLength??2.12
+  if(brush&&v.roadContacts)brushContact(v,brush,x,y,z,co,si,a,b)
+  if(!items?.length)return
   for(const o of items){
     if(o.deckSlope!=null||y+1.38<o.y-.12||y+.17>o.y+o.h||v.cleared.has(o.id))continue
     const dx=o.x-x,dz=o.z-z
@@ -239,43 +261,33 @@ export function collide(v){
   }
 }
 
-// Closest point on a vertical post or a rotated solid. An airborne
-// car can strike a roof, a trunk, or a stack with any part of its hull.
-export function sphereContact(o,point,r,normal){
-  const dx=point.x-o.x,dz=point.z-o.z
-  const x=dx*o.co+dz*o.si,z=dz*o.co-dx*o.si
-  const grade=o.deckSlope||0,dy=point.y-o.y+grade*z
-  if(dy<-r||dy>o.h+r)return 0
-  if(Math.abs(x)>o.a+r||Math.abs(z)>o.b+r)return 0
-  let nx=x-clamp(x,-o.a,o.a),nz=z-clamp(z,-o.b,o.b)
-  const ny=dy-clamp(dy,0,o.h)
-  const distance=Math.hypot(x,z)
-  if(o.radius){
-    const scale=distance>o.radius?1-o.radius/distance:0
-    nx=x*scale;nz=z*scale
+// Check the lower crown at car height, including the narrower upper
+// cabin. Latch each side on entry, even if the driver stops in a hedge.
+function brushContact(v,items,x,y,z,co,si,a,b){
+  const log=v.roadContacts,speed=Math.hypot(v.u,v.v)
+  for(let k=0;k<2;k++){
+    let best=null,depth=0,front=false
+    for(const o of items){
+      if(o.bottom>y+1.39||o.top<y+.24)continue
+      const dx=o.x-x,dz=o.z-z
+      const u=co*dx+si*dz
+      if((u<0?0:1)!==k)continue
+      const f=si*dx-co*dz
+      const high=clamp((o.bottom-y-.77)/.48,0,1)
+      const edge=Math.max(0,Math.abs(u)-a+high*.12)
+      const end=Math.max(0,Math.abs(f)-b+high*(f>0?1.2:.88))
+      const r2=o.radius*o.radius,d2=edge*edge+end*end
+      if(d2>=r2)continue
+      const score=(1-d2/r2)*(o.woody?1:.42)
+      if(score>depth){depth=score;best=o;front=f>0}
+    }
+    if(best&&log.touch[k]!==best&&v.elapsed-log.brushAt[k]>.27&&speed>1.3){
+      const strength=clamp(speed/17,.18,1)*(.46+.54*depth)
+      log.add(v.elapsed,best.woody&&depth>.19?'branch':'leaves',k?1:-1,front,strength)
+      log.brushAt[k]=v.elapsed
+    }
+    log.touch[k]=best
   }
-  const len=Math.hypot(nx,ny,nz)
-  if(len>=r)return 0
-  if(len>1e-8){
-    if(grade)nz+=grade*ny
-    normal.set(nx*o.co-nz*o.si,ny,nz*o.co+nx*o.si).normalize()
-    return r-len
-  }
-  let depth
-  if(o.radius){
-    depth=o.radius-distance
-    if(distance>1e-6)normal.set(x/distance,0,z/distance)
-    else normal.set(1,0,0)
-  }else if(o.a-Math.abs(x)<o.b-Math.abs(z)){
-    depth=o.a-Math.abs(x)
-    normal.set(o.co,0,o.si).multiplyScalar(Math.sign(x)||1)
-  }else{
-    depth=o.b-Math.abs(z)
-    normal.set(-o.si,0,o.co).multiplyScalar(Math.sign(z)||1)
-  }
-  if(Math.min(dy,o.h-dy)<depth){
-    depth=Math.min(dy,o.h-dy)
-    normal.set(-o.si*grade,1,o.co*grade).normalize().multiplyScalar(dy>o.h*.5?1:-1)
-  }
-  return depth+r
 }
+
+export {sphereContact} from './shapeContact.js'

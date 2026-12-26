@@ -1,0 +1,115 @@
+import {clamp} from './stages.js'
+
+// The event holds the side and a repeatable take. No new random draws
+// when a film cuts to another camera or runs at quarter speed.
+const steel=['floorTick','sillTap','panKnock','archRing']
+const detail=(s,e)=>e.kind==='landing'?1:s.settings?.roadDetail??1
+
+// Project a car-fixed emitter onto the camera's right vector. A rear
+// view reverses the arches, a side view separates front and rear instead.
+export function orientSound(field,v,view,mic){
+  const axis=view?.cam?.matrixWorld?.elements
+  field.across=1
+  field.along=0
+  if(mic||!axis||!v.track.sample)return
+  const h=v.field?.heading??v.track.sample(v.s).heading+v.yaw
+  const c=Math.cos(h),s=Math.sin(h)
+  field.across=clamp(axis[0]*c+axis[2]*s,-1,1)
+  field.along=clamp(axis[0]*s-axis[2]*c,-1,1)
+}
+
+function layers(e,inside,hood,play){
+  const {kind,front,force:f,seed}=e
+  const pitch=.87+(seed*11%1)*.29
+  const arch=inside?1.19:front===hood?1:.88
+  switch(kind){
+    case 'stone':{
+      const k=seed*4|0
+      const gain=(.122+.37*f)*arch
+      const lag=.007+.018*(1-f)
+      play(steel[k],gain,pitch,lag,.86)
+      // Some stones skip along the floor towards the transmission tunnel.
+      if(f>.4&&seed*7%1<.37)play(steel[(k+1)%4],gain*.54,pitch*1.16,lag+.032+.063*seed,.33)
+      else if(f>.58)play(seed>.5?'pepper':'ricochet',gain*.49,.74+.21*seed,lag+.017)
+      break
+    }
+    case 'mud':{
+      const gain=(.061+.341*f)*arch
+      play(seed>.53?'mudSlap':'mudClout',gain,pitch*(1.07-.21*f),.009)
+      if(f>.59)play('spatter',gain*.36,.67+.25*seed,.063,.76)
+      break
+    }
+    case 'water':{
+      // The leading wheel punches the pool. Ordinary surface water
+      // already feeds continuous surge and spray on this side.
+      const level=(.024+.234*f+.306*f*f)*(inside?.91:1)*(front?1:.79)
+      if(f>.43)play('bowWave',level*1.24,pitch*(1.28-.31*f))
+      else play(seed>.37?'sheet':'spatter',level,pitch*(1.46-.56*f))
+      if(f>.71)play('spatter',level*.37,pitch,.062+.061*seed,.68)
+      break
+    }
+    case 'branch':
+      play(seed<.48?'limb':'twig',.31+.52*f,pitch)
+      play(seed>.37?'leaves':'brush',.124+.28*f,pitch*(.82+.48*f),.031)
+      break
+    case 'leaves':
+      play(seed<.5?'leaves':'brush',(.154+.48*f)*(inside?.89:1),pitch*(.91+.46*f))
+      break
+    case 'landing':
+      play('tyre',.19+.54*f,pitch*(front?.92:.78))
+      play(front?'clunk':'drop',.071+.29*f,pitch*1.09,.025,.66)
+      if(inside&&f>.39)play('panelSkip',.128*f,pitch*1.32,.074,-.56)
+      break
+    case 'grit':
+      play('ricochet',(inside?.48:hood?.38:.23)*f,pitch*1.22)
+      play('sillTap',.244*f,pitch*1.45,.017,.57)
+      break
+    case 'mist':
+      play('spatter',(inside?.48:hood?.37:.21)*f,pitch)
+  }
+}
+
+// A frame can step over both axles. In a live mix, retain their separation.
+// An offline mix can put the first transient on the precise contact frame.
+export function roadSounds(s,v,cam,mic){
+  const log=v.roadContacts,previous=s.contactClock
+  s.contactClock=v.elapsed
+  if(!log||!log.count||!(v.elapsed>previous)||v.elapsed-previous>.22||
+     !s.level||s.muted||s.settings?.roadVolume===0)return
+  const list=log.events
+  if(list.at(-1).at<=previous)return
+  const inside=cam===0,hood=cam===1
+  const scale=mic?.084:inside?.72:hood?.61:.52
+  const across=s.field?.across??1,along=s.field?.along??0
+  let origin=s.renderTime!=null?v.elapsed:null
+  for(const e of list){
+    if(e.at<=previous||e.at>v.elapsed)continue
+    origin??=e.at
+    const delay=e.at-origin,pan=scale*clamp(across*e.side+along*(e.front?1:-1),-1,1)
+    layers(e,inside,hood,(name,level,pitch,lag=0,width=1)=>{
+      s.hit(s.voices.clips[name],level*detail(s,e),pitch,delay+lag,pan*width,s.contactBus??s.roadBus,0)
+    })
+  }
+}
+
+// Reserve a single remote contact in the field mix. A rival ploughing
+// into water or landing next to the player takes priority over arch noise.
+export function rivalContact(best,v,previous,last,gain,pan,pitch,delay){
+  if(gain<.06||!v.roadContacts?.count||!(v.elapsed>previous)||v.elapsed-previous>.22)return best
+  const list=v.roadContacts.events
+  for(let i=list.length-1;i>=0;i--){
+    const e=list[i]
+    if(e.at<=previous||e.at<last+.088)break
+    if(e.at>v.elapsed||e.kind==='mist'||e.kind==='grit')continue
+    const energy=e.force*gain*(e.kind==='stone'?.26:e.kind==='mud'?.51:1)
+    if(energy>(best?.energy??.087))best={e,energy,gain,pan,pitch,delay}
+  }
+  return best
+}
+export function rivalSound(mix,best,rate,t){
+  const {e,gain,pan,pitch,delay}=best
+  const clips=mix.sound.voices.clips
+  layers(e,false,false,(name,level,tune,lag=0)=>{
+    mix.hit(clips[name],level*.49*gain*detail(mix.sound,e),tune*pitch,delay+lag,pan,rate,t)
+  })
+}

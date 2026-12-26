@@ -1,5 +1,9 @@
+import {coatShader,coatUniforms,loadCoat} from '../roadCoat.js'
+import {shadeBody} from '../../world/canopy.js'
+import {softSun} from '../../world/shadow.js'
 import * as T from 'three'
 import {screenEdge,pivots,pivotY,bladeStart,bladeEnd,lead,glassHeight} from './linkage.js'
+import {glassUniforms,loadScreen,dirtMask} from './screenSoil.js'
 import {noise,random} from '../../noise.js'
 
 // Red and green hold the micro-normal of the beads, blue is their coverage.
@@ -49,9 +53,9 @@ const uniforms=`
   uniform samplerCube forestProbe;
   uniform sampler2D finishPattern;
   uniform float localLight,wetFilm,soil,roofShade;
-  uniform vec4 archSoil,archWater;
   uniform vec4 rubberPass;
   #ifdef CLEAR_PANE
+    ${dirtMask}
     uniform float rearView;
     // Time since either blade last passed this point. Use the same
     // developed pane coordinates and linkage offset as the front blades.
@@ -113,11 +117,14 @@ const surface=/* glsl */ `
     #ifdef CLEAR_PANE
       float front=step(loc.z,-.24)*smoothstep(.42,.74,blend.z);
       float swept=0.;
+      float residue=0.;
       if(front>.5){
         vec2 plane=vec2(.34+(.5-paneUV.x)*${2*.775*screenEdge},
           (.051+paneUV.y*.885)*${glassHeight/.962});
         float last=min(passage(plane,${pivots[0]}),passage(plane,${pivots[1]}));
         swept=exp(-last*(.11+rubberPass.w*.88));
+        if(glassSoil.x>.001)residue=screenSoil(plane).x;
+        moisture=max(moisture,glassSoil.w);
         moisture*=1.-swept*.939;
       }
     #endif
@@ -154,40 +161,19 @@ const surface=/* glsl */ `
         float seal=(1.-smoothstep(.0,.062,min(min(paneUV.x,1.-paneUV.x),min(paneUV.y,1.-paneUV.y))));
         outgoingLight*=1.-.39*seal;
         diffuseColor.a=clamp(.48+.42*fresnel+.096*moisture+water*.21-.186*rearPane-.047*swept,.32,.97);
+        float silt=residue*(.16+.68*smoothstep(.43,.64,grime));
+        outgoingLight=mix(outgoingLight,vec3(.132,.082,.046),silt);
+        diffuseColor.a=mix(diffuseColor.a,.99,silt);
+        // Keep the windscreen under blade control. Only the lower side
+        // windows and the unwashed backlight collect the wake.
+        float stain=dirtLayer.amount*(1.-front)*(.29+.29*rearPane+.19*seal);
+        outgoingLight=mix(outgoingLight,dirtLayer.colour*(.56+.31*horizon),stain);
+        diffuseColor.a=mix(diffuseColor.a,.99,stain);
       #endif
     #else
       outgoingLight*=1.-.7*roofShade;
-      float lower=1.-smoothstep(.19,.89,loc.y);
-      float wheelDistance=length(vec2(abs(loc.z)-1.22,loc.y-.31));
-      float splatter=(1.-smoothstep(.28,.65,wheelDistance))*smoothstep(.53,.73,abs(loc.x));
-      vec2 streakUV=knot*vec2(.34,2.1);
-      float tracks=texture2D(finishPattern,streakUV).a;
-      float grit=smoothstep(.55,.74,micro*.61+tracks*.39);
-      float film=(lower*(.44*grime+.31*tracks)+splatter*.28)*(1.+.45*grit);
-      film+=grit*(.088+lower*.39+splatter*.31)+.03*dust;
-      // In each side panel the stream of grit starts at its respective
-      // contact patch, widens and rises behind that wheel. The lower
-      // corners of the boot pick up the rear wheel wake.
-      float rear=smoothstep(.57,1.13,loc.z);
-      float right=smoothstep(-.28,.28,loc.x);
-      vec2 source=mix(archSoil.xy,archSoil.zw,right);
-      vec2 fresh=mix(archWater.xy,archWater.zw,right);
-      float dirt=mix(source.x,source.y,rear);
-      float spray=mix(fresh.x,fresh.y,rear);
-      float trail=loc.z+1.22-2.44*rear;
       float side=smoothstep(.47,.807,abs(loc.x));
-      float fans=side*smoothstep(-.37,.39,trail)*exp(-.56*max(0.,trail));
-      float deck=smoothstep(1.38,2.1,loc.z);
-      float high=.47+.22*dirt+.17*fans+.078*grime;
-      float tailMist=deck*(.52+.39*abs(loc.x))*(1.-smoothstep(.27,.96,loc.y));
-      float settled=1.-smoothstep(.187,high,loc.y);
-      vec2 fire=vec2(.65*loc.z+.62*loc.x,loc.y-.57*trail);
-      float fleck=texture2D(finishPattern,fire*vec2(1.43,5.1)).a;
-      float clots=smoothstep(.57,.74,.56*fleck+.44*micro+.13*grime);
-      float deposit=(fans+splatter*.82)*(.26+settled*.55+.6*clots)*settled;
-      deposit+=tailMist*(.63+.57*clots);
-      float cover=clamp(film*soil+deposit*min(1.16,dirt+.21*spray),0.,.94);
-      vec3 mud=mix(vec3(.047,.031,.019),vec3(.13,.092,.059),tracks)*(1.-wetFilm*.52);
+      float cover=dirtLayer.amount;
       float reflectivity=(.058+.25*fresnel+.076*water)*(1.-cover*.83);
       #ifdef METAL_TRIM
         // Chrome on the wraparound rear bumper picks up the ground, sky
@@ -200,7 +186,8 @@ const surface=/* glsl */ `
         vec3 tint=vec3(.58,.68,.82)*(.96+.15*grime);
         nickel*=mix(vec3(1.),tint,shelf)*(1.-.78*recess*shelf);
         nickel+=vec3(.004,.006,.009)*smoothstep(.2,.8,ray.y);
-        outgoingLight=mix(outgoingLight*.61+sky*(.49+.21*fresnel),nickel,bumper);
+        vec3 polished=mix(outgoingLight*.61+sky*(.49+.21*fresnel),nickel,bumper);
+        outgoingLight=mix(polished,outgoingLight,cover);
       #else
         float age=.95-.11*wetFilm+.09*grime;
         float skyMask=.77+.34*smoothstep(.004,.39,dot(sky,vec3(.26,.64,.1)));
@@ -211,43 +198,55 @@ const surface=/* glsl */ `
         #endif
         outgoingLight=outgoingLight*age*skyMask+sky*reflectivity;
       #endif
-      mud*=.64+.57*clots+grime*.19;
-      mud*=1.-.39*spray;
-      outgoingLight=mix(outgoingLight,mud*(.38+grime)+sky*spray*.051,cover);
-      outgoingLight+=vec3(highlight*(.12+.11*fresnel));
+      outgoingLight+=vec3(highlight*(.12+.11*fresnel)*(1.-.68*cover));
     #endif
   }
 `
 
 // The show car stays dry in the studio. The stage and title use the same
 // paint and glass with a live local probe and a separate road-film amount.
-export function finishKit(m){
+export function finishKit(m,entry,halfBase){
+  const coat=coatUniforms(entry,halfBase)
+  const bodyShade={value:new T.Vector3()}
   const u={
+    ...glassUniforms(),
     forestProbe:{value:null},finishPattern:{value:enamelDetail()},
-    archSoil:{value:new T.Vector4()},archWater:{value:new T.Vector4()},rubberPass:{value:new T.Vector4(0,30,1,1)},
+    rubberPass:{value:new T.Vector4(0,30,1,1)},
     localLight:{value:0},wetFilm:{value:0},soil:{value:0},roofShade:{value:0},rearView:{value:0}
   }
-  for(const mat of [m.deck,m.ends,...(m.estate?[m.hatch]:[]),m.ivory,m.arch,...m.side,m.bumper,m.chrome,m.windows]){
+  for(const mat of [m.deck,m.ends,...(m.estate?[m.hatch]:[]),...(m.battleGate?[m.battleGate]:[]),
+    m.ivory,m.arch,...m.side,m.bumper,m.chrome,m.windows,m.plate,m.rearPlate]){
+    const plate=mat===m.plate||mat===m.rearPlate
+    mat.userData.roadCoat=true
     const pane=mat===m.windows
     const trim=mat===m.chrome||mat===m.bumper
     const oldCompile=mat.onBeforeCompile
     const oldKey=mat.customProgramCacheKey()
     const classic=m.classic&&!pane&&!trim
-    mat.customProgramCacheKey=()=>oldKey+(pane?'wetWindow':trim?'wetTrim':classic?'solidEnamel':'wetEnamel')
+    mat.customProgramCacheKey=()=>oldKey+(plate?'roadPlate':pane?'wetWindow':trim?'wetTrim':classic?'solidEnamel':'wetEnamel')
     mat.onBeforeCompile=(shader,renderer)=>{
       oldCompile.call(mat,shader,renderer)
+      softSun(shader)
+      shadeBody(shader,bodyShade)
       Object.assign(shader.uniforms,u)
       shader.vertexShader=varyings+shader.vertexShader.replace('#include <begin_vertex>',`
         panelPosition=position;panelNormal=normal;
         #include <begin_vertex>
       `)
+      coatShader(shader,coat,undefined,plate?'.46':'1.')
+      if(plate){
+        shader.fragmentShader=varyings+shader.fragmentShader
+        return
+      }
       const mode=(pane?'#define CLEAR_PANE\n':trim?'#define METAL_TRIM\n':classic?'#define SOLID_ENAMEL\n':'')+
         '#define PROBE_BLUR '+(pane?'.22':trim?'.43':classic?'.69':'1.42')+'\n'
       shader.fragmentShader=mode+varyings+uniforms+shader.fragmentShader
         .replace('#include <opaque_fragment>',surface+'\n#include <opaque_fragment>')
     }
   }
-  function setFinish(probe=null,wetness=0,soil=0,lamps=true,cover=0){
+  function setFinish(probe=null,wetness=0,soil=0,lamps=true,cover=0,shade=null){
+    if(shade)bodyShade.value.copy(shade)
+    else bodyShade.value.setScalar(0)
     for(const lens of [m.head,m.beam,m.spot,m.position,m.fog]){
       const optics=lens?.userData.optics
       if(!optics)continue
@@ -268,16 +267,13 @@ export function finishKit(m){
     if(m.fog)m.fog.emissiveIntensity=0
     m.tail.userData.lit=lit*(probe?.95:.11)
   }
-  setFinish.contact=({sweep=0,parkedFor=30,period=1,rain=1,speed=0,film,cover=0,rearCabin=false})=>{
+  setFinish.contact=view=>{
+    const {sweep=0,parkedFor=30,period=1,rain=1,speed=0,film,cover=0,rearCabin=false}=view
+    loadScreen(u,view)
     u.rearView.value=rearCabin?1:0
     u.rubberPass.value.set(sweep,parkedFor,period,Math.min(1.45,rain*(1-cover)*(1+speed*.01)))
-    if(film){
-      u.archSoil.value.fromArray(film.arch)
-      u.archWater.value.fromArray(film.water)
-    }else{
-      u.archSoil.value.setScalar(m.classic?.015:.23)
-      u.archWater.value.setScalar(0)
-    }
+    loadCoat(coat,film)
   }
+  setFinish.coat=coat
   return setFinish
 }

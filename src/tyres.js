@@ -10,8 +10,10 @@ const signedBrake=(x,b)=>Math.sign(x)*Math.max(0,Math.abs(x)-b)
 
 // Ackermann steering. Use this same relationship for stationary views as
 // for the angles used by the tyre solver during a corner.
-export function frontAngle(spec,tangent,side){
-  return Math.atan(spec.wheelbase*tangent/(spec.wheelbase-side*.5*spec.track*tangent))
+export function frontAngle(spec,tangent,side,hub){
+  const arm=hub?.arm??side*.5*spec.track
+  const base=spec.wheelbase-(hub?.setback||0)
+  return Math.atan(base*tangent/(spec.wheelbase-arm*tangent))
 }
 
 // The four tyres have independent angular velocities. Wheel speed is stored
@@ -51,19 +53,21 @@ export function tyreForces(v,hand,p,dt){
   let x=0,y=0,slide=0,scrub=0,powerSlip=0,drag=0,lockup=0
   for(let i=0;i<4;i++){
     const t=v.tyres[i],front=t.front
-    const axle=(front?1-c.frontShare:-c.frontShare)*c.wheelbase
+    const axle=(front?1-c.frontShare:-c.frontShare)*c.wheelbase-t.setback
     const staticShare=front?c.frontShare:1-c.frontShare
     t.load=.5*t.normal*down*staticShare
     const ratio=t.load/(down*.5*staticShare)
     const dirt=t.loose
     const soil=t.soil||0
-    const grade=mix(c[v.track.surface],.48-(.031+.086*t.wet)*soil,t.shoulder)
-    const align=(front?frontAngle(c,tan,t.side)*(1-.66*(t.armLoss||0)**2):0)+(t.toe||0)
+    const marked=(t.tracked||0)*(1-t.shoulder)*(v.track.surface==='gravel'?.045:.14+.078*t.wet)
+    const grade=mix(c[v.track.surface],.48-(.031+.086*t.wet)*soil,t.shoulder)*(1-marked)
+    const align=(front?frontAngle(c,tan,t.side,t)
+      *(1-.66*(t.armLoss||0)**2):0)+(t.toe||0)
     const sin=Math.sin(align),cos=Math.cos(align)
     const longitudinal=v.u-t.arm*v.rate,transverse=v.v+axle*v.rate
     const vx=longitudinal*cos+transverse*sin
     const vy=transverse*cos-longitudinal*sin
-    const film=displaceWater(v,t,v.tyres[i^1],vx,vy,dt)
+    const film=t.bare?0:displaceWater(v,t,v.tyres[i^1],vx,vy,dt)
     const wetLoss=(.194+.073*smooth(6,29,a)-.105*dirt)*t.wet
     const patch=(1-t.lift)*(1-.095*film)
     const flat=t.flat||0
@@ -94,7 +98,7 @@ export function tyreForces(v,hand,p,dt){
       t.lateral=t.shear=t.flex=0
     }
     // A torn hydraulic hose leaves the cable-operated rear brake usable.
-    t.brake=((front?frontBrake:rearBrake)*foot*(1-(t.hose||0))+(!front&&hand?.32*down:0))*(1-t.fade)
+    t.brake=t.bare?0:((front?frontBrake:rearBrake)*foot*(1-(t.hose||0))+(!front&&hand?.32*down:0))*(1-t.fade)
     t.brakeWork=t.slipWork=0
     t.fx=t.fy=t.slip=0
     steps=Math.max(steps,Math.ceil(dt*t.muN*t.normalizer/wheelMass))
@@ -113,8 +117,21 @@ export function tyreForces(v,hand,p,dt){
     linkDrive(v.drive,left,right,all?lr:null,all?rr:null)
   }
   readDrive(v,dt)
+  let displacedMoment=0
   for(let i=0;i<4;i++){
     const t=v.tyres[i],{cos,sin,front,vx,vy,loose:dirt}=t
+    if(t.bare){
+      // The brake backing plate drags across the road in the direction
+      // of local motion. The failed upright can no longer steer or roll.
+      const drag=.37*t.vertical/Math.max(1.3,Math.hypot(vx,vy))
+      t.bodyX=-drag*(vx*cos-vy*sin)
+      t.bodyY=-drag*(vy*cos+vx*sin)
+      t.speed=t.slip=t.grip=0
+      v.wheelSteer[i]=t.angle
+      x+=t.bodyX;y+=t.bodyY
+      displacedMoment+=t.side*t.inset*t.bodyX-t.setback*t.bodyY
+      continue
+    }
     t.fx/=steps;t.fy/=steps
     t.brakeWork/=steps;t.slipWork/=steps
     heatWheel(t,dt)
@@ -126,6 +143,7 @@ export function tyreForces(v,hand,p,dt){
     const flatDrag=((t.flat||0)*.117+soilDrag+.215*(t.armLoss||0)**3)*t.load*clamp(vx/2,-1,1)
     t.bodyX=(t.fx-water*vx-flatDrag)*cos-(t.fy-water*vy)*sin
     t.bodyY=(t.fy-water*vy)*cos+(t.fx-water*vx-flatDrag)*sin
+    displacedMoment+=t.side*t.inset*t.bodyX-t.setback*t.bodyY
     x+=t.bodyX;y+=t.bodyY
     if((all||front!==rear)&&Math.abs(t.speed)>Math.abs(vx))powerSlip=Math.max(powerSlip,t.slip)
     if(Math.abs(t.speed)<Math.abs(vx))lockup=Math.max(lockup,t.slip)
@@ -136,14 +154,14 @@ export function tyreForces(v,hand,p,dt){
   // Sum equal and opposite moments before the two axle contributions so a
   // straight, level run stays exactly centred, even over long integrations.
   const yaw=c.wheelbase*((lf.bodyY+rf.bodyY)*(1-c.frontShare)-(lr.bodyY+rr.bodyY)*c.frontShare)
-    +h*((lf.bodyX-rf.bodyX)+(lr.bodyX-rr.bodyX))
+    +h*((lf.bodyX-rf.bodyX)+(lr.bodyX-rr.bodyX))+displacedMoment
   const speedWeight=clamp((a-1)/3,0,1)
   const smoothRate=1-Math.exp(-dt*17)
   v.wheelSlip=mix(v.wheelSlip,clamp((powerSlip-.092)*2.65,0,1),smoothRate)
   v.lockup=mix(v.lockup,clamp((lockup-.134)*1.45,0,1)*speedWeight,smoothRate)
   v.slip=mix(v.slip,clamp(Math.max((slide-.056)*5.7,lockup*.8),0,1)*speedWeight,smoothRate)
   v.scrub=mix(v.scrub,clamp(scrub/29000,0,1),smoothRate)
-  const forceX=x-Math.sign(v.u)*(drag+c.drag*a*a)
+  const forceX=x-Math.sign(v.u)*(drag+c.drag*a*a*(1-(v.draft||0)))
   const gs=g*(p.slope*Math.cos(v.yaw)+p.bank*Math.sin(v.yaw))
   const gb=g*(p.bank*Math.cos(v.yaw)-p.slope*Math.sin(v.yaw))
   return {acc:forceX/c.mass-gs,lat:y/c.mass-gb,yaw}

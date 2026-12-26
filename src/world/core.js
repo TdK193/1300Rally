@@ -84,7 +84,7 @@ export class Details {
     const y=new V().crossVectors(z,x).normalize().multiplyScalar(height*.5);
     this.block(a.clone().add(z), x.multiplyScalar(width*.5),y,z,hex);
   }
-  finish(){
+  finish(after,mirrorRange=123){
     const mat=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide});
     mat.onBeforeCompile=shader=>receiveLamps(shader,this.w,.64);
     for(const b of this.buckets.values()){
@@ -92,7 +92,8 @@ export class Details {
       bindParts(mesh,b);
       mesh.castShadow=mesh.receiveShadow=true;
       mesh.layers.enable(waterLayer);
-      this.w.put(mesh,this.w.range,false,123);
+      after?.(mesh,b);
+      this.w.put(mesh,this.w.range,false,mirrorRange);
     }
     this.buckets.clear();
   }

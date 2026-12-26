@@ -67,7 +67,7 @@ export function shadeRavine(mat,w){
     heathNoise:{value:weatherField(w)},localLand:{value:coverTexture(w)}
   }
   mat.onBeforeCompile=shader=>{
-    receiveLamps(shader,w)
+    receiveLamps(shader,w,1,true)
     shadeCanopy(shader,w)
     Object.assign(shader.uniforms,uniforms)
     shader.fragmentShader=ravine+shader.fragmentShader

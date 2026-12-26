@@ -1,5 +1,7 @@
 import {liveAxle,springPack,propShaft,swingArm,rearDisc} from '../coachworks/axleParts.js'
 import {shellFor} from '../coachworks/profiles.js'
+import {exposedBrake,placeBrake,brokenBall,rearBeamPose} from '../exposedBrake.js'
+import {stubRadius} from '../../hubs.js'
 import * as T from 'three'
 import {axle} from './extBody.js'
 import {foundry,iron,bright,rubber,galvanised,casting,graphite,alloy,enamel} from './machining.js'
@@ -27,10 +29,23 @@ function rearBeam(){
 }
 
 // X is outboard in the wheel basis. The upright steers without spinning.
-function brakes(front,sport,raid){
+function brakes(front,sport,raid,battle){
   const b=foundry(front?'Front upright and caliper':'Rear hub and backplate')
-  const radius=raid?(front?.14:.127):front?.114:sport?.113:.09
-  if(raid){
+  const radius=raid?(front?.14:.127):battle?(front?.127:.111):front?.114:sport?.113:.09
+  if(battle){
+    // The open Battle wheels expose the hub and pad carrier. The carrier
+    // steers with this upright, clear of the spinning rim and spokes.
+    b.cyl(iron,[-.021,0,0],.072,.087,'x',20)
+    b.cyl(galvanised,[.024,0,0],.065,.017,'x',24)
+    if(front){
+      b.cyl(galvanised,[-.055,0,0],radius-.004,.007,'x',40)
+      b.cyl(graphite,[-.049,0,0],.082,.006,'x',32)
+      for(const delta of [.012,.029])b.ring(casting,[-.051,0,0],radius-delta,.001,'x',36)
+      const tint=alloy(raid||sport?0xb32718:0x79675a,.52,.24)
+      b.box(tint,[-.027,.023,radius-.019],[.066,.099,.042],.009,[-.22,0,0])
+      for(const s of [-1,1])b.cyl(iron,[.006,.023+s*.031,radius-.021-s*.006],.008,.008,'x',6)
+    }
+  }else if(raid){
     // Leave the spokes open all the way to these real hub surfaces.
     b.cyl(iron,[-.021,0,0],.074,.095,'x',22)
     b.cyl(galvanised,[.021,0,0],.062,.019,'x',24)
@@ -94,7 +109,9 @@ export function articulate(root,shell,wheels,entry){
   const lift=truck?.079:0,dx=swing?-.034:0
   const beam=swing?null:truck?liveAxle(shape.track):rearBeam()
   const strut=[coiledStrut(true),truck?null:coiledStrut(false)]
-  const brake=[brakes(true,entry?.works,shape?.raid),swing?rearDisc():brakes(false,entry?.gordini||truck,shape?.raid)]
+  const brake=[brakes(true,entry?.works,shape?.raid,entry?.battle),
+    swing?rearDisc():brakes(false,entry?.gordini||truck,shape?.raid,entry?.battle)]
+  const bare=[exposedBrake(entry,true),exposedBrake(entry,false)]
   const drive=swing?swingArm():shaft()
   const packs=truck?[springPack(-1),springPack(1)]:null
   const cardan=truck?[propShaft('Forward propeller shaft'),propShaft('Rear propeller shaft')]:null
@@ -114,13 +131,14 @@ export function articulate(root,shell,wheels,entry){
     const leaves=truck&&end>0?packs.map(part=>part.clone()):null
     const half=(swing?end>0:end<0)?drive.clone():null
     const clamp=brake[+(end>0)].clone()
+    const stub=bare[+(end>0)].clone()
     // Left-hand wheel has a 180° rotation. Keep both steering arms aft.
-    if(s<0)clamp.scale.z=-1
-    hub.add(clamp)
+    if(s<0)clamp.scale.z=stub.scale.z=-1
+    hub.add(clamp,stub)
     if(coil)moving.add(coil)
     if(half)moving.add(half)
     if(leaves)moving.add(...leaves)
-    return {coil,half,leaves}
+    return {coil,half,leaves,clamp,stub}
   })
   const mat=new T.Matrix4(),transform=new T.Matrix4()
   const v=vec(),centre=vec(),scale=vec(),q=new T.Quaternion(),A=vec(),B=vec(),C=vec()
@@ -152,14 +170,7 @@ export function articulate(root,shell,wheels,entry){
     pivot.updateMatrix()
     shell.updateMatrix()
     transform.multiplyMatrices(pivot.matrix,shell.matrix)
-    const left=wheels[1].hub.position,right=wheels[3].hub.position
-    if(beam){
-      beam.position.copy(left).lerp(right,.5)
-      if(shape?.raid)beam.scale.x=left.distanceTo(right)/shape.track
-      beam.rotation.z=Math.atan2(right.y-left.y,right.x-left.x)
-      if(truck)beam.rotation.y=-Math.atan2(right.z-left.z,right.x-left.x)
-      beam.updateMatrix()
-    }
+    if(beam)rearBeamPose(beam,wheels,shape?.track||1.312)
     if(truck){
       pin.set(0,0,-.19).applyMatrix4(beam.matrix)
       const phase=(wheels[1].rolling.rotation.x-wheels[3].rolling.rotation.x)*.5*41/9
@@ -170,18 +181,21 @@ export function articulate(root,shell,wheels,entry){
     }
     at=0
     for(let i=0;i<4;i++){
-      const {s,hub,end}=wheels[i]
-      const {coil,half,leaves}=rack[i]
+      const {s,hub,end,rolling}=wheels[i]
+      const {coil,half,leaves,clamp,stub}=rack[i]
+      clamp.visible=rolling.visible
+      placeBrake(stub,rolling)
       if(end<0){
         hub.updateMatrix()
         const wheel=(x,y,z)=>B.set(-x,y,z*s).applyMatrix4(hub.matrix)
         if(half)mount(half,body(A,s*.167,.297+lift,-halfBase),wheel(.094,0,0))
         for(const upper of [false,true]){
-          const y=upper?.11:-.11,h=upper?.424:.202,z=upper?.136:.177
+          const y=upper?.11:stub.visible?brokenBall:-.11,h=upper?.424:.202,z=upper?.136:.177
           wheel(.099,y,y*.062)
           const x=s*((upper?.35:.343)+dx)
           for(const d of [-1,1]){
             body(A,x,h+lift*.62,-halfBase+d*z)
+            if(stub.visible&&!upper)A.y=Math.max(A.y,hub.position.y-stubRadius+.024)
             link(A,B,upper?.017:.023,pressed)
             if(!upper){
               C.copy(B).lerp(A,.2)

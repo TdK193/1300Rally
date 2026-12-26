@@ -1,4 +1,5 @@
 import {clamp} from './stages.js'
+import {stubRadius} from './hubs.js'
 
 // Rates at the wheel, in SI units. The Dacia has an independent wishbone
 // front end and a rigid, non-driven rear axle with trailing links. These
@@ -85,8 +86,12 @@ export function supportForce(travel,velocity,axle,k){
 }
 
 const tyreRate=(t,k)=>k.tyreRate*(.54+.46*t.pressureRatio)
-const wheelLoss=t=>(t.flat||0)*(.047+.004*Math.cos(t.spin*2))
-  +(t.rim||0)*.012*(1-Math.cos(t.spin))+.038*(t.armLoss||0)**3
+function wheelLoss(t,radius){
+  if(t.bare)return radius-stubRadius
+  if(!t.flat&&!t.rim&&!t.armLoss)return 0
+  return (t.flat||0)*(.047+.004*Math.cos(t.spin*2))
+    +(t.rim||0)*.012*(1-Math.cos(t.spin))+.038*(t.armLoss||0)**3
+}
 
 // Place a newly aligned car on its four contact patches before the first
 // frame. At rest the only load above static preload is a diagonal pair
@@ -97,7 +102,7 @@ export function settleRide(v,p){
   const hubs=v.wheelDrop
   const compliance=v.tyres.map((t,i)=>{
     const axle=t.front?k.front:k.rear
-    hubs[i]=t.road-wheelLoss(t)
+    hubs[i]=t.road-wheelLoss(t,c.wheelRadius)
     return 1/tyreRate(t,k)+1/(axle.spring+2*axle.bar)
   })
   const twist=(hubs[0]+hubs[3]-hubs[1]-hubs[2])/compliance.reduce((a,b)=>a+b)
@@ -124,9 +129,9 @@ export function settleRide(v,p){
 
 function alignWheels(v,k){
   const r=v.ride
-  const beamTilt=Math.atan2(v.wheelDrop[3]-v.wheelDrop[1],v.spec.track)
+  const beamTilt=Math.atan2(v.wheelDrop[3]-v.wheelDrop[1],v.tyres[3].arm-v.tyres[1].arm)
   for(const t of v.tyres){
-    t.normal=t.vertical/t.restLoad
+    t.normal=t.bare?0:t.vertical/t.restLoad
     const rear=k.swingLength?
       -r.roll+t.side*(k.rearStatic+Math.asin(clamp(t.compression/k.swingLength,-.29,.29))):beamTilt
     t.camber=(t.front?clamp(-r.roll+t.side*k.camberGain*t.compression,-.19,.19):rear)+(t.bent||0)
@@ -157,9 +162,12 @@ export function solveRide(v,p,dt){
     const axle=t.front?k.front:k.rear
     const weight=t.front?c.frontShare:1-c.frontShare
     t.restLoad=.5*weight*down
-    t.lever=L*(t.front?1-r.share:-r.share)
+    t.lever=L*(t.front?1-r.share:-r.share)-t.setback
     t.geometric=-corner*t.side*weight*axle.centre/B+(t.front?-1:1)*.5*k.antiDive*braking/L
     t.bedRate=(t.road-t.lastRoad)/dt
+    // Hub travel evolves at 480 Hz. Wheel spin, rim and puncture damage
+    // change only between solves, so this radius is fixed for all four steps.
+    t.radiusLoss=wheelLoss(t,c.wheelRadius)
     t.vertical=0
     t.peakLoad=0
   }
@@ -177,11 +185,17 @@ export function solveRide(v,p,dt){
     for(let i=0;i<4;i++){
       const t=wheels[i],a=t.front?k.front:k.rear
       const torsion=a.bar*(t.compression-wheels[i^2].compression)
-      const force=supportForce(t.compression,t.stroke*(1-.81*(t.damperLoss||0)),a,k)+torsion
+      const stroke=t.stroke*(1-.81*(t.damperLoss||0))
+      // The battle conversions have hydraulic bump stops. Dissipate
+      // landing energy near full compression, especially when the light
+      // nose of a rear-engined car touches down before the rear axle.
+      const cushion=c.battle?clamp(2*t.compression/k.jounce-1,0,1)*stroke*
+        (stroke>0?5450:2360):0
+      const force=supportForce(t.compression,stroke,a,k)+torsion+cushion
       lift+=force
       t.linkForce=force
       pitch+=t.lever*force
-      const height=t.lastRoad+t.bedRate*h*j-wheelLoss(t)
+      const height=t.lastRoad+t.bedRate*h*j-t.radiusLoss
       const reaction=t.restLoad+(height-hubs[i])*tyreRate(t,k)
       const load=reaction<=0?0:Math.max(0,reaction+clamp((t.bedRate-t.velocity)*287,-1020,1020))
       t.vertical+=load/n
@@ -189,7 +203,8 @@ export function solveRide(v,p,dt){
       t.acceleration=(load-t.restLoad-force-t.geometric)/a.mass-r.base
     }
     // Pair each left/right contribution so identical tyres stay exactly aligned.
-    const roll=rollMoment+.5*B*((wheels[0].linkForce-wheels[2].linkForce)+(wheels[1].linkForce-wheels[3].linkForce))
+    const roll=rollMoment-(wheels[0].arm*wheels[0].linkForce+wheels[2].arm*wheels[2].linkForce)
+      -(wheels[1].arm*wheels[1].linkForce+wheels[3].arm*wheels[3].linkForce)
     r.velocity+=h*(lift/r.sprung-r.base)
     r.height+=h*r.velocity
     v.rollRate+=h*roll/k.rollInertia

@@ -1,5 +1,6 @@
 import * as T from 'three'
-import {Details,geometry,noise,point,smooth,TAU} from './core.js'
+import {Details,geometry,noise,point,TAU} from './core.js'
+import {railRow} from '../railShape.js'
 import {receiveLamps} from './lamps.js'
 import {reflectionLayer} from './probe.js'
 import {railMotion} from './railMotion.js'
@@ -95,15 +96,6 @@ function lens(m,b,frame,d,h,side){
 function rail(w,start,end,side,material,postMaterial,regions){
   const {track}=w
   const {count:bays,step}=spanSize(start,end)
-  const d=side*(track.width*.5+1.24)
-  const position=(n)=>{
-    const s=start+n*step
-    const t=track.sample(s)
-    const drop=1-smooth(0,5.47,Math.min(end-s,s-start))
-    const h=.668+.053*(noise(s*.27,side)-.5)-.763*drop
-    const edge=d+side*(drop*.116+.034*noise(s*.461,side))
-    return {s,t,edge,h}
-  }
   for(let j=0;j<bays;j+=32){
     const sheet=batch(),detail=batch(),hardware=batch(),rows=[]
     const m=new Details(w)
@@ -117,22 +109,22 @@ function rail(w,start,end,side,material,postMaterial,regions){
     // duplicate the row so the splice can separate without a stretched face.
     for(let n=j;n<last;n++)for(let r=0;r<=2;r++){
       const i=n*2+r
-      const {s,t,edge,h}=position(i/2)
-      const row={s,t,centre:point(t,edge,h),hand:r===2?-1:1,first:offsets()}
+      const {s,t,edge,h,centre}=railRow(track,start,end,side,start+i*.5*step)
+      const row={s,t,centre,hand:r===2?-1:1,first:offsets()}
       rows.push(row)
       const stain=noise(s*.067,side)*.82+.18*noise(s*.783,side)
-      const start=sheet.p.length/3
+      const baseIndex=sheet.p.length/3
       for(const [k,[x,y,ao]] of section.entries()){
         const q=point(t,edge+side*x*.001,h+y*.001)
         sheet.p.push(...q)
         sheet.uv.push(s*.54,y*.00062+.467+side*.178)
         sheet.col.push(ao,stain,0)
         if(k&&r){
-          const a=start+k,b=previous+k
+          const a=baseIndex+k,b=previous+k
           sheet.idx.push(a-1,a,b-1,b-1,a,b)
         }
       }
-      previous=start
+      previous=baseIndex
       row.last=offsets()
       if(r===1||r===2&&n+1!==bays||h<.12)continue
       // Galvanised channel posts, setback block and anti-rotation plate.

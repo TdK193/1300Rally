@@ -1,4 +1,4 @@
-import {laybys} from '../spectators.js'
+import {laybys,passBays} from '../spectators.js'
 import {mix,smooth} from './core.js'
 
 // Graded strips for the timing crew and spectators. Staking out the
@@ -7,8 +7,9 @@ export function controlArea(track){
   const half=track.width*.5
   const alpine=track.id==='balea',forest=track.id==='santa'
   const start=track.sample(0),finish=track.sample(track.length)
-  const bays=alpine?laybys.map(([s,side,,awning],i)=>({...track.sample(s),s,side,awning,
-    reach:7.85+.48*Math.cos(i*23),span:7.84+Math.sin(i*37)})):[]
+  const sites=alpine?laybys:track.id==='transalpina'?passBays:[]
+  const bays=sites.map(([s,side,,awning],i)=>({...track.sample(s),s,side,awning,
+    reach:7.85+.48*Math.cos(i*23),span:7.84+Math.sin(i*37)}))
   function bank(near){
     for(const bay of bays){
       if(near.lateral*bay.side>0&&Math.abs(near.s-bay.s)<26)return bay

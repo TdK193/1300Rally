@@ -1,5 +1,6 @@
 import {flag,icon} from './icons.js'
 import {stageNumber} from './itinerary.js'
+import {saveChase} from './chaseClearance.js'
 
 function row({id,label,text,first,last}){
   const step=(d,title,off)=>`<button aria-label="${title} ${label.toLowerCase()}" data-act="dial:${id},${d}" ${off?'disabled':''}>${icon(d>0?'right':'left')}</button>`
@@ -11,7 +12,7 @@ function row({id,label,text,first,last}){
 export function photoScreen(camera,v,stageIndex){
   const [pose,...options]=camera.controls
   return `<section class="viewfinder">
-    <div class="photoTitle"><h2>Photo mode</h2><p>${flag} ${stageNumber(stageIndex)} · ${v.track.name} · ${Math.round(v.speed)} km/h</p></div>
+    <div class="photoTitle"><h2>Photo mode</h2><p>${flag} ${v.track.circuit?'Rally Battle':stageNumber(stageIndex)} · ${v.track.name} · ${Math.round(v.speed)} km/h</p></div>
     ${row(pose)}
     <div class="dials">
       ${options.map(row).join('')}
@@ -40,7 +41,7 @@ export class PhotoSession{
     this.vehicle=vehicle
     this.toast=toast
     this.quality=renderer.preset
-    this.savedHeading=renderer.chaseHeading
+    this.restoreChase=saveChase(renderer)
     this.savedBudget=renderer.budget.step
     renderer.resize('high')
     this.camera=renderer.still()
@@ -157,7 +158,7 @@ export class PhotoSession{
     this.camera.dispose()
     this.view.resize(this.quality)
     this.view.budget.step=this.savedBudget
-    this.view.chaseHeading=this.savedHeading
+    this.restoreChase()
     this.view.lastSun=null
     this.view.frame=0
   }

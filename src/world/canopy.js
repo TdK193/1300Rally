@@ -95,18 +95,65 @@ export function bakeCanopy(w,beds){
   map.needsUpdate=true
   map.name='Canopy • indirect and direct light loss'
   function sample(x,z,channel=0){
-    const i=Math.floor((x-left)*scale),j=Math.floor((z-top)*scale)
-    return i<0||j<0||i>=width||j>=height?0:data[2*(i+width*j)+channel]/255
+    // Same texel centres and linear interpolation as on the ground.
+    // Point sampling produces flashes on a moving bonnet.
+    const u=(x-left)*scale-.5,v=(z-top)*scale-.5,i=Math.floor(u),j=Math.floor(v)
+    if(i<0||j<0||i>=width-1||j>=height-1)return 0
+    const k=2*(i+width*j)+channel,n=k+width*2,a=u-i,b=v-j
+    return ((1-b)*((1-a)*data[k]+a*data[k+2])+b*((1-a)*data[n]+a*data[n+2]))/255
   }
   // The trunk sits in the shade of its own tree. Tops catch direct light.
+  const hill=new T.Vector2()
   for(const tree of trees){
     const ao=sample(tree.x,tree.z)
     const near=sample(tree.x,tree.z,1)
     if(w.scarp?.shade(tree.x,tree.y+tree.h*.68,tree.z))tree.pigment.multiplyScalar(.72)
+    if(w.solar){
+      w.solar.sample(tree.x,tree.y+.69*tree.h,tree.z,hill)
+      tree.pigment.multiplyScalar(1-.27*hill.x-.14*hill.y)
+      tree.trunk.multiplyScalar(1-.17*hill.x-.19*hill.y)
+    }
     tree.trunk.multiplyScalar(1.16-.46*ao)
     tree.pigment.multiplyScalar(tree.h<4?1.19-.39*ao-.26*near:1.11-.12*ao)
   }
   return {map,frame,sample}
+}
+
+// Average a car-sized footprint. Sample cast shade one metre above the
+// road by following the sun back to the ground. On High and Medium the
+// moving shadow camera already resolves individual branches and poles.
+export function bodyLight(w){
+  const [dx,dy,dz]=sunVector(w.track),hill=new T.Vector2()
+  function footprint(x,z,c){
+    const sample=w.canopy?.sample
+    if(!sample)return 0
+    return .28*sample(x,z,c)+.18*(sample(x+.94,z,c)+sample(x-.94,z,c)+sample(x,z+.94,c)+sample(x,z-.94,c))
+  }
+  return ({x,y,z},out,detailed=true)=>{
+    w.solar?.sample(x,y+.91,z,hill)
+    const soft=footprint(x,z,0)
+    const cast=footprint(x-dx/dy,z-dz/dy,1)
+    const indirect=Math.min(.91,.57*soft+.22*cast+.35*hill.y+.12*hill.x)
+    const direct=1-(1-.95*hill.x)*(1-cast*(detailed?.09:.91))
+    return out.set(indirect,direct,.66*indirect)
+  }
+}
+
+// Only affect the source with the corresponding obstruction. In
+// particular, leave lamp emissives and the local reflection probe alone.
+export function shadeBody(shader,light){
+  shader.uniforms.bodyShade=light
+  shader.fragmentShader='uniform vec3 bodyShade;\n'+shader.fragmentShader.replace('#include <lights_fragment_end>',`
+    #include <lights_fragment_end>
+    reflectedLight.indirectDiffuse*=1.-bodyShade.x*vec3(1.,.92,.8);
+    reflectedLight.indirectSpecular*=1.-bodyShade.z;
+    reflectedLight.directDiffuse*=1.-bodyShade.y;
+    reflectedLight.directSpecular*=1.-bodyShade.y;
+    #ifdef USE_CLEARCOAT
+      clearcoatSpecularDirect*=1.-bodyShade.y;
+      clearcoatSpecularIndirect*=1.-bodyShade.z;
+    #endif
+  `)
 }
 
 export function shadeCanopy(shader,w,gain=1){

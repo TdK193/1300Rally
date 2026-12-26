@@ -12,6 +12,9 @@ balea-relief.bin contains artistic erosion offsets on the adapted terrain.
 balea-cirques.webp encodes visibility, sunlight and channels on that same surface.
 Both derivatives are generated locally from balea.bin by tools/crags.mjs.
 apuseni.bin uses tile Copernicus_DSM_COG_10_N46_00_E023_00_DEM.
+transalpina.bin and transalpina-ridges.bin use tile
+Copernicus_DSM_COG_10_N45_00_E023_00_DEM. The distant Parâng skyline
+is sampled in polar coordinates and its relief is exaggerated in game.
 bicaz.bin uses tile Copernicus_DSM_COG_10_N46_00_E025_00_DEM.
 dobrogea.bin uses tiles Copernicus_DSM_COG_10_N44_00_E028_00_DEM and
 Copernicus_DSM_COG_10_N45_00_E028_00_DEM.
@@ -21,7 +24,8 @@ These stages should not be used for navigation.
 Contains modified Copernicus Sentinel data 2024.
 Vegetation indices and ground reflectance calculated from Sentinel-2 L2A
 surface measurements from S2A_35TLL_20240731_0_L2A (Bâlea),
-S2A_34TFS_20240731_0_L2A (Mărișel), S2A_35TMM_20240820_0_L2A (Bicaz)
+S2A_34TFS_20240731_0_L2A (Mărișel), S2A_35TMM_20240820_0_L2A (Bicaz),
+S2A_34TGR_20240731_0_L2A (Rânca, Transalpina)
 and S2A_35TPK_20240824_0_L2A (Dobrogea). Cropped and reprojected
 to the local landscape. No online map or imagery service is used during play.
 https://registry.opendata.aws/sentinel-2-l2a-cogs/

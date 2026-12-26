@@ -14,7 +14,7 @@ import * as T from 'three'
 const pack=k=>readFileSync(new URL('../public/topography/'+k+'.bin',import.meta.url)),trees=readCrowns(pack('crowns').buffer,pack('stand').buffer)
 export function build(track,details=true){
  const id=track.id,alpine=id==='balea',forest=id==='santa',gravel=track.surface==='gravel'
- const survey=!forest?rangeSampler(pack(id).buffer,track.startAltitude):null
+ const survey=!forest&&!track.circuit?rangeSampler(pack(id).buffer,track.startAltitude):null
  if(survey)survey.land=pack(id+'-land')
  if(alpine)survey.incise=mountainSampler(pack(id+'-relief').buffer)
  const w={track,survey,alpine,forest,gorge:id==='bicaz',steppe:id==='dobrogea',gravel,trees,group:new T.Group(),climate:localWeather(track),put:m=>w.group.add(m),buildings:[],sightLines:[],cables:{run(){}},rand:random(track.length+961)}

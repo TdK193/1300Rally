@@ -1,5 +1,6 @@
 import {wordmark} from './wordmark.js'
 const paths={
+  battle:'<path d="m6 22 13-19m-1 19L5 3M6 5l-4 3 4 6 4-3m8-6 4 3-4 6-4-3"/><path d="m5 7 3 5m11-5-3 5"/>',
   wrench:'<path d="M22 6a6 6 0 0 1-7.5 7.7l-7.3 7.2a3 3 0 0 1-4.1-4.1l7.2-7.3A6 6 0 0 1 18 2l-4 4 4 4Z"/><circle cx="5.6" cy="18.4" r=".55"/>',
   time:'<circle cx="12" cy="14" r="8"/><path d="M10 2h4m-2 0v4m5 1 2-2m-7 9 3-4"/><circle cx="12" cy="14" r=".7"/>',
   rally:'<path d="M4 22V4m0 1c6-6 10 5 17-1v11c-7 6-11-5-17 1"/><path fill="currentColor" stroke="none" d="M4 5q2-2 5-1v5.5q-3-1-5 1zm5 4.5q3 1 6 2V17l-6-2zm6-3.5q3 1 6-2v5.5q-3 3-6 2z"/>',

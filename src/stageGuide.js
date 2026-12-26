@@ -14,16 +14,18 @@ export const controlRows=[
   ['Shift down or up · Manual',...keys.shift.map(pair=>pair.join(' / '))],
   ['Switch view',keys.camera[0]+' · 1–4',keys.camera[1]],
   ['Look back · Hold','X','Right stick down'],
-  ['Wipers · Auto, fast, off','V','Left stick press'],['Rally lights','L','Right stick press'],
+  ['Wipers · Auto, fast, off','V','Left stick press'],['Wash windscreen','J','D-pad up'],
+  ['Rally lights','L','Right stick press'],
   ['Recover to road · +5 s',...keys.recover],['Restart stage',...keys.restart],
   ['Pause',...keys.pause],['Sound / Fullscreen','M / F','—']
 ]
 
 const navigation=[['camera','Camera'],['restart','Restart stage'],['recover','Recover <b>+5 s</b>'],['pause','Pause']]
+const battleNav=[['camera','Camera'],['restart','Restart battle'],['recover','Recover <b>2 s</b>'],['pause','Pause']]
 const driving=[['gas','Accelerate'],['brake','Brake'],['steer','Steer'],['hand','Handbrake']]
 const manual=[...driving,['shift','Shift']]
 
-export function guideMarkup(device,gears){
+export function guideMarkup(device,gears,battle=false){
   const gamepad=device==='pad'
   function hint([action,label]){
     const [keyboard,pad]=keys[action]
@@ -32,7 +34,7 @@ export function guideMarkup(device,gears){
     const caps=buttons.map(key=>`<kbd${gamepad&&key.length===1?' class="padFace"':''}>${key}</kbd>`).join('')
     return `<span>${caps}<span>${label}</span></span>`
   }
-  return `<div>${navigation.map(hint).join('')}</div>
+  return `<div>${(battle?battleNav:navigation).map(hint).join('')}</div>
     <div>${(gears==='manual'?manual:driving).map(hint).join('')}</div>`
 }
 
@@ -44,7 +46,9 @@ export class StageGuide {
     this.element=element
     this.visible=false
   }
-  start(controls,settings){
+  start(controls,settings,battle=false){
+    if(battle!==this.battle)this.device=null
+    this.battle=battle
     this.visible=true
     this.showBindings(controls,settings)
     this.element.setAttribute('aria-hidden','false')
@@ -54,7 +58,7 @@ export class StageGuide {
     if(this.device===device&&this.transmission===transmission)return
     this.device=device
     this.transmission=transmission
-    this.element.innerHTML=guideMarkup(device,transmission)
+    this.element.innerHTML=guideMarkup(device,transmission,this.battle)
   }
   update(vehicle,controls,settings){
     if(!this.visible)return

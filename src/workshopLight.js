@@ -1,6 +1,7 @@
 import * as T from 'three'
 import {lightingMap} from './lightingMap.js'
 import {assetURL} from './assetBytes.js'
+import {WetMirror} from './world/wetMirror.js'
 
 // Put the panoramic capture outside the turntable. Reproject rays from
 // the moving camera onto a large shell instead of dragging the room with
@@ -79,17 +80,26 @@ const windowShadow=`
     #define getShadow windowShade
   #endif
 `
-function turntable(photo,stain,normals,axles){
+function turntable(photo,stain,normals,axles,hull,reflection){
   const floor=new T.MeshStandardMaterial({name:'Worn workshop floor',color:0x666766,fog:false,
     map:stain,normalMap:normals,normalScale:new T.Vector2(.29,.29),metalness:.09,roughness:.7})
   floor.onBeforeCompile=shader=>{
     shader.uniforms.axles={value:axles}
+    shader.uniforms.hull={value:hull}
+    Object.assign(shader.uniforms,reflection.uniforms)
     shader.uniforms.workshop={value:photo}
     shader.vertexShader='varying vec3 here;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
       here=(modelMatrix*vec4(position,1.)).xyz;
       #include <begin_vertex>
     `)
-    shader.fragmentShader=shell+'varying vec3 here;uniform vec2 axles;\n'+shader.fragmentShader
+    shader.fragmentShader=shell+`
+      varying vec3 here;
+      uniform vec2 axles;
+      uniform vec4 hull;
+      uniform sampler2D roadReflection;
+      uniform mat4 roadMatrix;
+      uniform float reflectionStrength;
+    `+shader.fragmentShader
       .replace('#include <shadowmap_pars_fragment>',windowShadow)
       .replace('#include <map_fragment>',`
         #include <map_fragment>
@@ -115,13 +125,26 @@ function turntable(photo,stain,normals,axles){
       `)
       .replace('#include <opaque_fragment>',`
         vec2 side=abs(bay),tyre=side-axles;
-        vec2 patchDistance=max(abs(tyre)-vec2(.061,.079),0.)*vec2(23.,10.);
-        vec2 skirt=max(side-vec2(.545,1.56),0.)*vec2(2.58,1.54);
+        vec2 patchDistance=max(abs(tyre)-vec2(hull.w*.405,.079),0.)*vec2(23.,10.);
+        vec2 skirt=max(abs(bay-vec2(0.,hull.z))-hull.xy*vec2(.69,.73),0.)*vec2(2.58,1.54);
         float contact=exp(-dot(patchDistance,patchDistance));
         float shade=exp(-dot(tyre,tyre)*15.9);
         float dark=exp(-dot(skirt,skirt));
-        float occlusion=(1.-.81*dark)*(1.-.79*shade)*(1.-.98*contact);
+        float occlusion=(1.-.79*dark)*(1.-.84*shade)*(1.-.98*contact);
         float spill=1.-smoothstep(2.,6.,r);
+        // A broad, broken reflection on the oil-polished concrete. The
+        // rougher areas scatter the colour of the body over a wider cone.
+        if(reflectionStrength>0. && r<4.2){
+          vec4 projected=roadMatrix*vec4(here,1.);
+          vec2 uv=projected.xy/projected.w;
+          vec3 n=normal*mat3(viewMatrix);
+          float facing=max(.0,dot(n,normalize(cameraPosition-here)));
+          vec2 offset=n.xz*(.059+.033*roughnessFactor);
+          float cone=1.28+roughnessFactor*4.3;
+          vec3 bounce=textureLod(roadReflection,uv+offset,cone).rgb;
+          float sheen=(.017+.263*pow(1.-facing,3.))*(1.-.74*roughnessFactor);
+          outgoingLight=mix(outgoingLight,min(bounce,vec3(1.7)),sheen*reflectionStrength*spill);
+        }
         outgoingLight*=occlusion*(.46+.54*spill);
         outgoingLight=mix(outgoingLight,room(normalize(here-cameraPosition)),smoothstep(3.35,8.6,r));
         #include <opaque_fragment>
@@ -131,6 +154,46 @@ function turntable(photo,stain,normals,axles){
   mesh.rotation.x=-Math.PI*.5
   mesh.receiveShadow=true
   return mesh
+}
+
+// A stationary inspection view needs a single small reflection. Reuse
+// the oblique projection shared by reflected cars in rain, but clip at
+// exactly floor level, and keep the reflection out of the paint probe.
+function floorLight(scene,floor,mirror){
+  const pose=new T.Matrix4(),lens=new T.Matrix4()
+  let model,gate,open
+  mirror.plane.setComponents(0,1,0,0)
+  mirror.eye.layers.set(0)
+  return (renderer,camera,quality,car,panels)=>{
+    if(!floor.parent.visible||quality!=='high'){
+      mirror.reset()
+      return
+    }
+    camera.updateWorldMatrix(true,false)
+    if(mirror.uniforms.reflectionStrength.value&&model===car&&gate===panels.gate&&open===panels.open&&
+      pose.equals(camera.matrixWorld)&&lens.equals(camera.projectionMatrix))return
+    const strength=mirror.projectPlane(camera)
+    mirror.reset()
+    if(!strength)return
+    const target=mirror.texture(renderer,'medium',0)
+    const previous=renderer.getRenderTarget()
+    const shadows=renderer.shadowMap.autoUpdate
+    try{
+      floor.visible=false
+      renderer.shadowMap.autoUpdate=false
+      renderer.setRenderTarget(target)
+      renderer.clear()
+      renderer.render(scene,mirror.eye)
+      mirror.uniforms.roadMatrix.value.copy(mirror.project)
+      mirror.uniforms.reflectionStrength.value=strength
+      model=car;gate=panels.gate;open=panels.open
+      pose.copy(camera.matrixWorld);lens.copy(camera.projectionMatrix)
+    }finally{
+      floor.visible=true
+      renderer.setRenderTarget(previous)
+      renderer.shadowMap.autoUpdate=shadows
+    }
+  }
 }
 
 // A roof opening in the HDR contains a small, very intense sun. The key
@@ -176,9 +239,12 @@ export async function lightWorkshop(studio){
     tex.repeat.setScalar(19/4.2)
     tex.anisotropy=6
   }
-  const {lift,footprint}=studio.userData
+  const {lift,footprint,hull}=studio.userData
   const room=new T.Group()
-  room.add(workshopShell(photo),turntable(photo,stain,normals,footprint))
+  const mirror=new WetMirror({})
+  const floor=turntable(photo,stain,normals,footprint,hull,mirror)
+  studio.userData.floorLight=floorLight(studio,floor,mirror)
+  room.add(workshopShell(photo),floor)
   studio.add(room)
   studio.userData.room=room
   studio.userData.photo=photo

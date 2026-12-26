@@ -1,6 +1,21 @@
 // The race director chooses one of these skies. Quantities in the wetness
 // and rain channels control the road condition and the current shower separately.
 export const weatherProfiles={
+  transalpina:{
+    name:'Dawn fog',air:5,wetness:.83,rain:0,wind:1.28,
+    sun:4.83,sunColor:0xffd19a,sky:0xbad4f5,ground:0xa78c75,bounce:1.18,environment:.35,
+    fog:0xa4b6c8,density:.000327,shaft:.056,leaf:1.04,lamps:1.18
+  },
+  brasov:{
+    name:'Passing shower',air:14,wetness:.82,rain:.087,wind:2.6,
+    sun:3.18,sunColor:0xffe6c6,sky:0xbad1e5,ground:0x95836d,bounce:1.08,environment:.41,
+    fog:0x99aebe,density:.00162,shaft:.22,leaf:1.04,lamps:.86
+  },
+  berca:{
+    name:'Golden hour',air:25,wetness:0,rain:0,wind:3.72,loess:true,
+    sun:4.76,sunColor:0xffd294,sky:0xc2d8fa,ground:0xb48960,bounce:1.21,environment:.36,
+    fog:0xcebc9c,density:.0011,shaft:.29,leaf:1.19,lamps:.22
+  },
   balea:{
     name:'Mountain drizzle',air:8,wetness:.92,rain:.45,wind:2.9,
     sun:1.87,sunColor:0xfff0d7,sky:0xc2d7e8,ground:0x9b8a73,bounce:1.18,environment:.49,
@@ -34,6 +49,9 @@ export function localWeather(track){
 // Keep the shadow camera and all static light bakes on the same bearing.
 export function sunVector(track){
   if(track.layby)return [-11,49,26]
+  if(track.id==='transalpina')return [98,35,-115]
+  if(track.id==='brasov')return [-94,83,-119]
+  if(track.id==='berca')return [117,43,-74]
   if(track.id==='balea')return [-77,94,-90]
   if(track.id==='santa')return [16.5,31,-153]
   if(track.id==='bicaz')return [-59,87,98]

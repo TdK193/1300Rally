@@ -3,7 +3,8 @@ import {smooth,roadHeight} from './surface.js'
 import {noise} from './noise.js'
 
 const wrap=angle=>Math.atan2(Math.sin(angle),Math.cos(angle))
-const fore=(v,t)=>(t.front?.5:-.5)*v.spec.wheelbase
+export const wrapStation=(track,s)=>s-track.length*Math.floor(s/track.length)
+const fore=(v,t)=>(t.front?.5:-.5)*v.spec.wheelbase-t.setback
 const roadSpeed=(v,slope,bank)=>slope*(v.u*Math.cos(v.yaw)-v.v*Math.sin(v.yaw))+
   bank*(v.v*Math.cos(v.yaw)+v.u*Math.sin(v.yaw))
 
@@ -63,7 +64,8 @@ export function terrainFrame(v,p,dt){
     const l=fore(v,t)
     const x=f.x+ca*t.arm+sa*l,z=f.z+sa*t.arm-ca*l
     const a=co*l-si*t.arm,d=v.offset+co*t.arm+si*l
-    const s=v.s+f.along+a/Math.max(.7,1-p.curvature*v.offset)
+    const raw=v.s+f.along+a/Math.max(.7,1-p.curvature*v.offset)
+    const s=track.circuit?wrapStation(track,raw):raw
     const q=track.sample(s)
     const verge=Math.max(0,Math.abs(d)-half,Math.abs(f.along)-1.4)
     const deck=track.bridge?smooth(-1.5,0,Math.min(s-track.bridge[0],track.bridge[1]-s)):0
@@ -71,7 +73,7 @@ export function terrainFrame(v,p,dt){
     const blend=smooth(.5,2.22,verge)*(1-deck)
     const ground=v.course?.ground?.(x,z)??q.y+q.bank*d-.048*verge
     const base=q.y+q.bank*d
-    const edge=base+roadHeight(clamp(d,-half,half),s,half,track.surface==='gravel')-.028*verge
+    const edge=base+roadHeight(clamp(d,-half,half),s,half,track.surface==='gravel',track)-.028*verge
     const bridge=v.course?.deck
     const kerb=bridge&&deck>0?deck*bridge.rise*smooth(bridge.kerb-.17,bridge.kerb+.06,Math.abs(d)):0
     const bed=kerb>0?mix(edge,base+bridge.rise,kerb/bridge.rise):
@@ -118,11 +120,15 @@ export function moveField(v,p,transverse,dt){
   for(let i=0;i<2;i++){
     const along=(f.x-p.x)*Math.sin(p.heading)-(f.z-p.z)*Math.cos(p.heading)
     s=clamp(s+along/Math.max(.63,1-p.curvature*v.offset),v.s-limit,v.s+limit)
-    p=track.sample(clamp(s,track.entryLimit??-4,L))
+    p=track.sample(track.circuit?s:clamp(s,track.entryLimit??-4,L))
   }
   v.offset=(f.x-p.x)*Math.cos(p.heading)+(f.z-p.z)*Math.sin(p.heading)
   f.along=(f.x-p.x)*Math.sin(p.heading)-(f.z-p.z)*Math.cos(p.heading)
   v.yaw=wrap(f.heading-p.heading)
+  if(track.circuit){
+    v.s=wrapStation(track,s)
+    return
+  }
   if(s>=L&&(Math.abs(v.offset)>track.width*.5+.09||f.missed))f.missed=true
   if(s<L-.35)f.missed=false
   v.s=clamp(s,track.entryLimit??-4,f.missed?L-.05:L)

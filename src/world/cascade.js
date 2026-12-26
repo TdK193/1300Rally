@@ -8,7 +8,7 @@ import {reflectionLayer} from './probe.js'
 // The tiered alpine torrent runs through a sunken flume at the roadside.
 // Opaque foam is laid on the moving bed. Thin overhanging streaks break
 // up each of the steeper drops and reveal the dark stone behind.
-function current(w,lace){
+export function current(w,lace=false){
   const water=new T.MeshStandardMaterial({roughness:.27,metalness:.012,
     vertexColors:true,side:T.DoubleSide,transparent:lace,depthWrite:!lace,
     envMapIntensity:.61})
