@@ -31,6 +31,11 @@ export class WiperDrive {
     this.ahead+=rate*(1-this.ahead)
     this.cleared+=rate*(1-this.cleared)
   }
+  rinse(dose){
+    if(dose<=0||this.edge<=0)return
+    const remaining=Math.exp(-dose)
+    this.edge*=remaining;this.ahead*=remaining;this.cleared*=remaining
+  }
   wash(){
     if(this.clock-this.washAt<.6)return false
     this.washes++
@@ -55,10 +60,7 @@ export class WiperDrive {
     const rain=this.rain*(1-cover)
     const auto=this.mode===0&&rain>.02
     const wet=Math.min(1,rain*(1+Math.abs(speed)*.019))
-    if(wet>0&&this.edge>0){
-      const runoff=Math.exp(-.018*wet*dt)
-      this.edge*=runoff;this.ahead*=runoff;this.cleared*=runoff
-    }
+    this.rinse(.047*wet*dt)
     while(dt>1e-8){
       const fast=this.mode===1||this.turns<this.washTo
       if(!this.running){

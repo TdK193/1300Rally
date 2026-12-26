@@ -68,18 +68,6 @@ function shade(c,x,y,rx,ry,strength,base='32,23,15') {
   c.restore()
 }
 
-function spray(c,random,x,y,size,alpha,direction=0) {
-  c.fillStyle=random()>.36?'#624834':'#946e48'
-  c.globalAlpha=alpha
-  if(size<1.6) c.fillRect(x,y,size,size)
-  else {
-    c.beginPath()
-    c.ellipse(x,y,size*.8,size*.43,direction+random()*.4,0,tau)
-    c.fill()
-    c.fillRect(x+size*1.1,y-.16*size,size*.22,size*.31)
-  }
-}
-
 export function deck(vertical=false,entry) {
   return texture(1024,vertical?512:2048,(c,w,h)=>{
     c.fillStyle=entry?.colour||ivory
@@ -103,7 +91,6 @@ export function deck(vertical=false,entry) {
       }
       c.resetTransform()
     }
-    const rng=seeded(91201)
     if(vertical) {
       // Occlusion in the pressing around the plate and below each bezel.
       shade(c,w*.5,h*.41,w*.278,h*.15,.22)
@@ -114,7 +101,6 @@ export function deck(vertical=false,entry) {
       shade(c,w*.5,h*.313,w*.498,11,.39)
       shade(c,w*.5,h*.6,w*.95,72,.72)
       shade(c,w*.5,h*.686,w,.136*h,.35)
-      if(!entry?.roadTrim)for (let i=0;i<4200;i++) spray(c,rng,w*rng(),h*(.735-rng()**2*.42),.55+3.1*rng()**4,.15+rng()*.45)
     } else {
       // Draw the join at the bottom of the pressed groove. Mipmaps keep
       // the hairline continuous as its projected width drops below a pixel.
@@ -137,21 +123,6 @@ export function deck(vertical=false,entry) {
       shade(c,w*.5,h*.326,455,37,.37)
       if(entry?.estate)shade(c,w*.5,h*.866,442,16,.144)
       else shade(c,w*.5,h*.81,418,34,.28)
-      if(!entry?.roadTrim)for(let i=0;i<2260;i++) {
-        const z=rng()<.75?.085+rng()**2*.198:.958-rng()**3*.097
-        spray(c,rng,w*rng(),z*h,.41+1.93*rng()**4,.18+rng()*.31,1.3)
-      }
-    }
-  })
-}
-
-function bumperSkin(clean) {
-  return texture(1536,128,(c,w,h)=>{
-    c.fillStyle='#eeeef1'; c.fillRect(0,0,w,h)
-    if(clean)return
-    const rng=seeded(70379)
-    for(let i=0;i<2700;i++) {
-      spray(c,rng,w*rng(),h*(1-rng()**1.7),.56+rng()**4*5,.13+rng()*.63)
     }
   })
 }
@@ -169,8 +140,9 @@ function sidewall(entry) {
     const rng=seeded(5721)
     c.fillStyle='#32312e'
     c.fillRect(0,0,w,h)
-    for(let i=0;i<6200;i++) spray(c,rng,w*rng(),h*rng(),.9+3.15*rng()**4,.09+rng()*.42)
-    c.globalAlpha=1
+    // Flecks in the rubber survive washing. The browns come from wheelDirt.
+    c.fillStyle='rgba(12,13,14,.32)'
+    for(let i=0;i<6200;i++)c.fillRect(w*rng(),h*rng(),.7+2*rng(),.7+2*rng())
     c.translate(512,512)
     for(const r of [308,315,321,330,337,344,352,419,424,432,442,457,465]){
       c.beginPath()
@@ -218,9 +190,10 @@ function stampedSteel() {
       shade(c,172,0,24,44,.89)
       if(i%4===3) shade(c,89,0,34,32,.81)
     }
+    c.fillStyle='rgba(61,62,64,.21)'
     for(let i=0;i<1800;i++) {
       const a=tau*rng(),r=199+(rng()-.5)*rng()*100
-      spray(c,rng,Math.sin(a)*r,Math.cos(a)*r,.63+rng()**4*3.1,.07+rng()*.52)
+      c.fillRect(Math.sin(a)*r,Math.cos(a)*r,.6+rng(),.6+rng())
     }
   })
 }
@@ -264,50 +237,15 @@ function livery(s,entry) {
       c.fillStyle=red;c.fillRect(-10,-20,32,49)
       centered(c,'RO',66,6,76,45,ink)
     }
-    // Fine road dust fades toward the tops of the doors.
+    // Only the pressing and the handle shadows belong to the paint.
+    // The arch fans are part of the simulated coat, even on rally cars.
     c.resetTransform()
     const scale=w/4.8
-    // The road car arrives washed. Recess shadows remain, while the
-    // four actual tyres add their own trails of water and dirt.
+    for(const z of [-1.22,1.22])shade(c,p(z)*scale,.68*h,283,z<0?262:214,.38)
+    for(const z of [.076,.953])shade(c,p(z)*scale,.158*h,83,22,.39)
     if(entry?.roadTrim){
-      for(const z of [-1.22,1.22])shade(c,p(z)*scale,.68*h,283,z<0?262:214,.38)
-      for(const z of [.076,.953])shade(c,p(z)*scale,.158*h,83,22,.39)
       if(s<0)shade(c,p(-.627)*scale,.09*h,37,35,.23)
-      return
-    }
-    const haze=c.createLinearGradient(0,.32*h,0,.8*h)
-    haze.addColorStop(0,'rgba(91,65,41,0)')
-    haze.addColorStop(.58,'rgba(89,60,37,.06)')
-    haze.addColorStop(.93,'rgba(86,61,44,.28)')
-    haze.addColorStop(1,'rgba(54,34,22,.55)')
-    c.fillStyle=haze;c.fillRect(0,.32*h,w,.68*h)
-    const random=seeded(2982+s)
-    for(const z of [-1.22,1.22]){
-      shade(c,p(z)*scale,.68*h,306,z<0?291:242,.45)
-      shade(c,p(z+.41)*scale,.766*h,321,135,.26,'79,47,19')
-      shade(c,p(z+.71)*scale,.714*h,370,56,.19,'158,107,62')
-    }
-    for(const z of [.076,.943]){
-      shade(c,p(z)*scale,.158*h,83,22,.36)
-    }
-    shade(c,p(-.623)*scale,.146*h,68,35,.28)
-    for(let i=0;i<4500;i++) {
-      spray(c,random,random()*w,h*(.81-.55*random()**2.64),.8+random()**4*4,.08+random()*.35,s*.3)
-    }
-    // Spray fans trail the tire, with coarser fragments near the wheel well.
-    for(const z of [-1.22,1.22]) {
-      for(let i=0;i<4800;i++) {
-        const run=random()**1.84, a=random()**1.55*1.65
-        const r=.34+run*.86, y=.306+(.31+run*.31)*Math.sin(a)-run*.226
-        const size=.6+random()**4*(7.4-run*4)
-        spray(c,random,scale*p(z+r*Math.cos(a)),(1-y)*h,size,.19+random()*.49,s*(a-.27))
-      }
-      for(let i=0;i<1500;i++) {
-        const a=random()*1.92+1.3, r=.335+random()**2*.18
-        const x=scale*p(z+r*Math.cos(a)), y=h*(.696-r*(z<0?1:.817)*Math.sin(a))
-        spray(c,random,x,y,.48+random()**4*4.5,.1+random()*.5,s*.16)
-      }
-    }
+    }else shade(c,p(-.623)*scale,.146*h,68,35,.28)
   })
 }
 
@@ -429,8 +367,8 @@ export function prism() {
   })
 }
 
-function polished(name,color,roughness,map=null){
-  const chrome=material(name,color,roughness,.925,{map})
+function polished(name,color,roughness){
+  const chrome=material(name,color,roughness,.925)
   chrome.onBeforeCompile=shader=>{
     shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
       outgoingLight += reflectedLight.indirectSpecular * 0.62;
@@ -486,7 +424,7 @@ export function paint(entry) {
       entry?.raid?material('Powder coated rally wheel',0xebeadc,.316,.428):works?material('Cast magnesium',0xd6c6a9,.386,.65):classic?material('Silver steel wheel',0xc2c3bd,.39,.57):
       material('Stamped steel wheel',0xffffff,.315,.66,{map:stampedSteel()}),
     cap:classic?polished('Domed hubcap',0xe8ecef,.132):null,
-    bumper:polished('Chrome with road dust',0xffffff,.137,bumperSkin(classic)),
+    bumper:polished('Chrome with road dust',0xeeeef1,.137),
     chrome:polished('Polished chrome',0xf3f6f5,.097),
     rubber:material('Window rubber',0x101212,.64,.03),
     steel:material('Blued steel',0x393e40,.35,.58),

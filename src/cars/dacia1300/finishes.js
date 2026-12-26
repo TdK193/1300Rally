@@ -113,7 +113,8 @@ const surface=/* glsl */ `
     float incidence=clamp(dot(viewDir,normal),0.,1.);
     float fresnel=pow(1.-incidence,3.54);
     vec3 ray=reflect(-viewDir,normal)*mat3(viewMatrix);
-    float moisture=wetFilm;
+    // A spring or river can leave beads on the washed flank in dry weather.
+    float moisture=max(wetFilm,dirtLayer.wet*(1.-smoothstep(.59,1.15,loc.y)));
     #ifdef CLEAR_PANE
       float front=step(loc.z,-.24)*smoothstep(.42,.74,blend.z);
       float swept=0.;

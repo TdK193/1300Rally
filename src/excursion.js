@@ -222,6 +222,7 @@ export const recoveryDelay=6.5
 export function stepExcursion(v,input,dt){
   const c=v.spec,f=v.excursion
   const age=v.elapsed-f.at
+  v.film.advance(v,dt)
   v.scrape*=Math.exp(-dt*12.7)
   v.gas*=Math.exp(-dt*7)
   if(v.condition.failure)v.rpm=Math.max(0,v.rpm-dt*(1800+v.rpm*4))

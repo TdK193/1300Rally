@@ -38,41 +38,52 @@ export class RoadFilm{
     this.surges=[]
     this.splash=0
   }
-  advance(v,dt){
+  // River samples follow the rotating shell. Wash only the quadrant in
+  // the current, independently of tyre contact or a missing wheel.
+  immerse(i,dose){
+    const wash=this.deposits.rinse(i,0,dose)
+    this.arch[i]*=1-wash
+    this.rear*=1-wash*(i%2?.42:.08)
+  }
+  advance(v,dt,rolling=!v.excursion){
     const fan=this.surges
     let first=0
     while(first<fan.length&&v.elapsed-fan[first].at>surgeLife)first++
     if(first)fan.splice(0,first)
-    const speed=Math.hypot(v.u,v.v)
+    const speed=rolling?Math.hypot(v.u,v.v):0
     const sheet=clamp(speed/17,0,1)
     const rain=v.climate.rain*(1-v.cover)
-    let wake=0,soil=0
+    let wake=0,rinse=0,soil=0,clear=0
     for(let i=0;i<4;i++){
       const tyre=v.tyres[i],previous=this.arch[i]
-      const surge=eject(v,tyre,dt)
+      const loaded=rolling&&!tyre.bare&&tyre.normal>=.1
+      const surge=loaded&&eject(v,tyre,dt)
       if(surge)fan.push(surge)
-      const contact=clamp(tyre.normal*1.27,0,1)
+      const contact=loaded?clamp(tyre.normal*1.27,0,1):0
       const water=v.waterByWheel[i]
       const spin=Math.min(31,Math.abs(tyre.speed-(tyre.vx??v.u)))
       const thrown=(speed+.76*spin)*contact*(.42+.58*sheet)
-      this.deposits.wheel(i,tyre,v.excursion?0:thrown,water,spin,rain,dt)
+      const wash=this.deposits.wheel(i,tyre,thrown,water,spin,rain,dt)
       const mud=tyre.loose*(.84+.53*water+.46*tyre.wet)
-      const flux=thrown*(.00108*mud+.000071+.000071*water+.00124*tyre.shoulder)
-      const wash=previous*rain*(.00131+.00106*sheet)
-      this.arch[i]=clamp(previous+dt*(flux*(1-previous)-wash),0,1)
+      const flux=thrown*(.00108*mud+.000071*(1-water)+.00158*tyre.shoulder)
+      this.arch[i]=clamp(previous*(1-wash)+dt*flux*(1-previous),0,1)
       const damp=clamp((water+.27*tyre.wet)*sheet*contact,0,1)
       this.water[i]+=dt*(damp-this.water[i])*(damp>this.water[i]?9.6:1.04)
       wake+=flux*(tyre.front?.072:.34)
+      rinse+=wash*(tyre.front?.08:.42)
       if(tyre.front){
         // Most of the wheel spray goes behind the car. Cutting a soft
         // shoulder throws a heavier wave up the sides and over the nose.
         const cut=tyre.shoulder*(.0038+.009*water)
         const mist=tyre.loose*(.00036+.0017*tyre.wet+.0021*water)
-        soil+=thrown*sheet*(cut+mist+.010*(tyre.wash||0)*water)
+        const wave=thrown*sheet*(tyre.wash||0)*water
+        soil+=thrown*sheet*(cut+mist)+.010*wave*tyre.loose
+        clear+=wave*(1-tyre.loose)
       }
     }
+    v.wiper?.rinse(.028*clear*dt)
     v.wiper?.deposit(soil*dt)
-    this.rear=clamp(this.rear+dt*(wake*(1-this.rear)-rain*this.rear*.0021),0,1)
+    this.rear=clamp(this.rear*(1-rinse)+dt*wake*(1-this.rear),0,1)
     // The displaced water crests a little after the contact pressure peaks.
     let crest=0
     for(const q of fan){
