@@ -9,6 +9,7 @@ import {parts} from '../src/parts.js'
 import {shadeLoose,shadowUniforms} from '../src/world/vehicleShadows.js'
 import {half,radius} from '../src/cars/dacia1300/kegLayout.js'
 import {Vector3} from 'three'
+import {build} from './stageWorld.js'
 
 const wagon=cars.find(c=>c.id==='1300-break')
 const delivery=inLivery(wagon,'delta-beer')
@@ -60,6 +61,36 @@ test('only Delta Beer carries kegs and a hard wheel strike can break individual 
   assert.equal(hard.condition.missing&parts.boot,0)
   for(const key of ['s','offset','yaw','u','v','roll','pitch','heave','time'])
     assert.equal(hard[key],plain[key],key)
+})
+
+test('a fast glancing guardrail crash can tear the near straps in successive contacts',()=>{
+  const track=stages.find(t=>t.id==='balea')
+  const v=new Vehicle(track,delivery.dynamics,undefined,build(track).course,delivery.livery)
+  v.recover(130)
+  v.u=28
+  v.gear=3
+  v.rpm=v.wheelRpm(v.u,v.gear)
+  for(const tyre of v.tyres)tyre.speed=v.u
+  const steer={...input,analog:true,turn:-.45,gas:1}
+  for(let i=0;i<120;i++)v.advance(steer)
+  assert.equal(v.kegs.released,0)
+  for(let i=0;i<100;i++)v.advance(steer)
+  const hits=v.condition.events.filter(e=>e.material==='steel')
+  assert.ok(hits.length>=2&&hits.every(e=>e.delta<3))
+  assert.deepEqual(v.kegs.loose.map(b=>b.slot).sort(),[0,2])
+  v.recover(90)
+  assert.equal(v.kegs.impact,0)
+})
+
+test('small contacts, bridge joints and separated knocks do not tear a strap',()=>{
+  const v=hole(0)
+  for(let i=0;i<3;i++){
+    const id=++v.condition.serial
+    v.condition.events=[{id,delta:2,closing:5,x:-.81,z:-2,nx:1,nz:0}]
+    v.knocks[v.bumpCount++]={id,side:-1,front:true,level:1,joint:true}
+    advance(v,170)
+  }
+  assert.equal(v.kegs.released,0)
 })
 
 test('a hard landing is read once even after the contact log rolls over',()=>{

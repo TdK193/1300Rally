@@ -6,7 +6,8 @@ import {lightWorkshop} from './workshopLight.js'
 import {followFall,liftEye} from './fieldCamera.js'
 import {ChaseClearance} from './chaseClearance.js'
 import {CrashEffects} from './fragments.js'
-import {perch,shoulderView,insideMode} from './drivingViews.js'
+import {perch,shoulderView,insideMode,driverEye} from './drivingViews.js'
+import {moveEye,onboardMotion} from './onboardMotion.js'
 import {windscreenBand} from './visibility.js'
 import * as T from 'three'
 import {lightingMap} from './lightingMap.js'
@@ -19,6 +20,7 @@ import { woodLibrary } from './world/forestry.js'
 import { yardLibrary } from './world/yards.js'
 import { crownLibrary } from './world/conifers.js'
 import { Spray } from './weather.js'
+import { Tailpipe } from './tailpipe.js'
 import { Drizzle } from './rain.js'
 import { LensBloom } from './lenses.js'
 import { TitleScene } from './title.js'
@@ -543,9 +545,12 @@ export class RallyRenderer {
     const view=vehicle.view, lamps=vehicle.lights??true
     const vel=clamp(vehicle.speed/130,0,1)
     const glance=clamp(vehicle.rate*.063+.108*Math.atan2(vehicle.v,Math.max(3,Math.abs(vehicle.u))),-.106,.106)*shake
-    const rumble=vehicle.impact*Math.sin(vehicle.elapsed*76)*.067+
-      (vehicle.scrape||0)*Math.sin(vehicle.elapsed*123)*.006
-    const jounce=vehicle.shake*.061+vehicle.bump*Math.sin(vehicle.elapsed*78)*.012
+    // The external cameras keep their existing body vibration. Onboard,
+    // both render passes follow the same contact-driven head movement.
+    if(!mode)view.recoil=onboardMotion(vehicle)
+    const rumble=mode?vehicle.impact*Math.sin(vehicle.elapsed*76)*.067+
+      (vehicle.scrape||0)*Math.sin(vehicle.elapsed*123)*.006:0
+    const jounce=mode?vehicle.shake*.061+vehicle.bump*Math.sin(vehicle.elapsed*78)*.012:0
     const vibration=(rumble+vehicle.heave*1.16+jounce)*shake
     car.visible=mode!==0
 
@@ -590,14 +595,15 @@ export class RallyRenderer {
       const local=hood?new V(...this.car.hood.eye):new V(...origin)
       if(!hood){
         if(shoulder)local.set(local.x+mount.x,local.y+mount.y,local.z+mount.z)
-        else local.x+=.02
+        else local.x+=driverEye.x
       }
       c.position.copy(local.applyQuaternion(car.quaternion).add(root))
       c.position.y+=vibration
-      const look=hood?this.car.hood.tilt:shoulder?mount.pitch:.048
+      const look=hood?this.car.hood.tilt:shoulder?mount.pitch:driverEye.pitch
       c.rotation.set(slope-look+view.pitch*(hood||shoulder?.88:.51)*shake+vibration*.28,
         -heading-(hood?0:shoulder?mount.yaw:glance)+jounce*.087*vehicle.bumpSide*shake,
         roll-view.roll*(hood||shoulder?.91:.64)*shake,'YXZ')
+      if(!hood)moveEye(c,view.recoil,shake,shoulder)
       c.fov=shoulder?mount.fov:(hood?62:58)+vel*3
     }
     // Narrow desktop panes still need enough horizontal field to see both
@@ -611,6 +617,7 @@ export class RallyRenderer {
     const shade=this.bodyShade??=new V()
     this.world.lightAt(root,shade,r.shadowMap.enabled)
     view.rearCabin=!!shot?.rearCabin
+    view.pipe=(this.tailpipe??=new Tailpipe()).step(vehicle,this.car.sound)
     this.pack?.update(this,dt)
     const sceneryMoved=this.world.update(s,dt,c,this.quality,car,view,mode,lamps,vehicle,this.pack)
     this.world.updateSun?.(r,this.roadAhead,this.quality,view)
@@ -636,6 +643,9 @@ export class RallyRenderer {
     const post=!!this.optics&&this.quality==='high'
     this.spray?.update(car,vehicle,mode,dt,r.domElement,c,this.sunVector,post,this.quality,this.pack)
     if(this.spray){
+      const pipes=this.pack?.pipes()??[]
+      if(car.visible)pipes.unshift({root:car,outlet:this.ext.outlet,pipe:this.tailpipe,vehicle})
+      this.spray.fumes.update(pipes,c,dt,r.domElement.width,r.domElement.height,post?this.spray.flecks.layer:null,this.quality)
       const mist=this.spray.flecks
       mist.uniforms.shutter.value=film ? .0025 : .0128
       if(film)mist.uniforms.seconds.value+=shot.ray.time

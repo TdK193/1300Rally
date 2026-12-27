@@ -1,4 +1,5 @@
 import {radiatorPlume} from './damage.js'
+import {rollingSound} from './tyreSound.js'
 
 const ramp=(x,low,high)=>Math.min(1,Math.max(0,(x-low)/(high-low)))
 const looseContact=t=>(t.loose||0)*(1-t.lift)*ramp(t.normal,0,.52)
@@ -12,6 +13,12 @@ export function groundSound(v){
 }
 
 export function tyreVoices(s,clips,start){
+  if(s.takes){
+    const mix=rollingSound(s,clips,start)
+    return {drive(set,v,cam,mic,field){
+      mix.drive(set,v,cam,mic,field,groundSound(v),v.condition?radiatorPlume(v.condition):0)
+    }}
+  }
   const loop=(key,dest=s.roadBus,offset=0)=>s.loop(clips[key],dest,start,offset)
   const road=loop('tarmac'),hiss=loop('rubber'),damp=loop('damp')
   const scrub=loop('scrub'),locked=loop('lockup'),grind=loop('grind')

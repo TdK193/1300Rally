@@ -16,7 +16,8 @@ import { lowerCabin } from './cabLower.js'
 import { wiperAssembly,pane } from './linkage.js'
 import { exposure } from './exposure.js'
 import { rainOnGlass } from './beads.js'
-import { perch, rollingMotion } from '../../drivingViews.js'
+import { perch, rollingMotion, driverEye } from '../../drivingViews.js'
+import { moveEye } from '../../onboardMotion.js'
 import { driver } from './driver.js'
 import { cabinDoors } from '../doors/cabin.js'
 
@@ -66,8 +67,7 @@ function engineView(cabin,hood,family){
 export function createCockpit(entry) {
   const scene = new THREE.Scene()
   const camera = new THREE.PerspectiveCamera(60.5, 16 / 9, .022, 4)
-  camera.position.set(.007, .01, .117)
-  camera.rotation.x=-.043
+  const eye=new THREE.Vector3()
   const cabin = group(scene)
   const fixed = group(cabin)
   const m = cabinMaterials()
@@ -103,17 +103,17 @@ export function createCockpit(entry) {
     mounted=shoulder
     camera.fov=shoulder?mount.fov:60.5
     if(shoulder){
-      camera.position.set(mount.x,mount.y,mount.z)
+      camera.position.copy(eye.set(mount.x,mount.y,mount.z))
       mirror.position.set(.352,.186,-.346)
       mirror.scale.setScalar(1)
       mirror.rotation.y=-.19
       camera.updateProjectionMatrix()
       return
     }
-    camera.position.set(.007,.01,.117)
+    camera.position.copy(eye.set(driverEye.x,driverEye.y,driverEye.z))
     camera.updateProjectionMatrix()
     // Move the glass toward the center on narrow viewports to keep the full reflection.
-    mirror.position.set(camera.position.x+.335 * Math.min(.86, .301 * camera.aspect), .147, -.216)
+    mirror.position.set(camera.position.x+.335 * Math.min(.86, .301 * camera.aspect), .132, -.216)
     mirror.scale.setScalar(Math.min(.67, .62 * camera.aspect))
     mirror.rotation.y = -Math.min(.18, camera.aspect * .13)
   }
@@ -126,7 +126,9 @@ export function createCockpit(entry) {
     look = 0, lights = false, handbrake = false, shoulder=false,
     }=view
     if (aspect !== camera.aspect||shoulder!==mounted) resize(aspect,shoulder)
-    camera.rotation.set(shoulder?-mount.pitch:-.043,shoulder?-mount.yaw:-look,0,'YXZ')
+    camera.position.copy(eye)
+    camera.rotation.set(shoulder?-mount.pitch:-driverEye.pitch,shoulder?-mount.yaw:-look,0,'YXZ')
+    moveEye(camera,view.recoil,shake,shoulder)
     const vib = (.00011 + throttle * .00029) * Math.min(1, rpm / 850) * rollingMotion(speed)
     cabin.position.x = THREE.MathUtils.clamp(roll * .12, -.014, .014) * shake
     cabin.position.y = (THREE.MathUtils.clamp(heave * .21 + shakeSpeed*.018, -.013, .013) + Math.sin(time * 117) * vib) * shake

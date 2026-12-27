@@ -227,7 +227,7 @@ export function scatter(v,dt,vehicles){
       if(!looking||a.route||danger||a.alert||car.speed<3.3)continue
       const dx=a.x-car.x,dz=a.z-car.z,lead=dx*car.nx+dz*car.nz
       if(lead<=0||Math.abs(car.y-a.y)>5.5)continue
-      if(id===group.ids[0]&&time-a.cheerAt>6&&sq(a,car)<Math.min(32,10+car.speed*.72)**2)a.cheerAt=time
+      if(id===group.ids[0]&&time-a.cheerAt>6&&sq(a,car)<Math.min(50,12+car.speed*1.2)**2)a.cheerAt=time
       if(who.role==='camera'&&time-a.shotAt>1.55&&Math.abs(goal-a.look)<.42&&Math.abs(a.look)<1.17&&
         lead<6.2+who.step*9.5&&sq(a,car)<21**2)a.shotAt=time
     }

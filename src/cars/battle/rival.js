@@ -223,7 +223,7 @@ export function rivalExterior(entry,d){
     moveAxles()
   }
   update()
-  return {root,update,setFinish:m.setFinish,loose:damage.loose,dispose(){
+  return {root,update,outlet:exhaust.outlet,setFinish:m.setFinish,loose:damage.loose,dispose(){
     damage.loose.clear().removeFromParent()
     root.removeFromParent()
     for(const obj of resources)obj.dispose()

@@ -20,7 +20,7 @@ test('a deployed game can load every car without fetching versioned JS chunks',a
     assert.ok(game.moduleIds.some(id=>id.endsWith('/src/'+name+'.js')),name)
   }
   const html=output.find(item=>item.fileName==='index.html').source
-  assert.match(html,/<script [^>]*src="\.\/rally\.js"/)
+  assert.match(html,/<script [^>]*src="\.\/rally\.js\?v=[0-9a-f]{12}"/)
 })
 
 test('Pages revalidates the game and has a real missing-file response',async()=>{

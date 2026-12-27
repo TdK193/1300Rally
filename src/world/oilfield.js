@@ -73,6 +73,9 @@ function pumpBase(w,p){
   m.box(at(3.96,1.34,0),.418,.139,.427,a,teal)
 }
 
+// Every well turns its crank at its own pace. Its sound heaves with it.
+export const strokeAt=(i,time)=>i*2.39+time*(.79+.056*(i%5))
+
 // All wells share the same four moving shapes. Derive the walking beam
 // angle from the crank and the intersection of two circles at the rocker
 // pin. The pitman links therefore remain the same length at every phase.
@@ -156,7 +159,7 @@ export function oilfield(w,sites){
         mat.setPosition(p.x+x*u,p.y+y,p.z+x*v)
         obj.setMatrixAt(j,mat)
       }
-      const phase=i*2.39+time*(.79+.056*(i%5))
+      const phase=strokeAt(i,time)
       const x=-2.87+Math.cos(phase),y=-3.32+Math.sin(phase)
       const d=Math.hypot(x,y),length=2.87
       const angle=Math.atan2(-y,-x)-Math.acos((d*d+length*length-3.32**2)/(2*d*length))

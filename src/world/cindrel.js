@@ -166,13 +166,14 @@ export function cutting(s,lateral,offset){
   return up*Math.min(offset,12+Math.max(0,offset-12)*.36)*(up>0?1.26:.73)
 }
 
+export const stacks=[[57,-1],[94,-1],[331,1],[342,1],[674,-1],[1096,1],[1126,1],
+  [1534,-1],[1615,-1],[1625,-1],[1840,1],[2100,-1],[2114,-1],[2276,-1],
+  [2501,1],[2614,-1],[2626,-1],[2788,1],[2961,1],[3072,1],[3085,1]]
+export const cabins=[[117,-1],[949,-1],[1514,-1],[2090,1],[2653,-1],[3044,1]]
+
 // Level loading bays cut into the slope. The logs, cabins and vegetation
 // all use the same local planes, including on the inside of a corner.
 export function forestSites(track){
-  const stacks=[[57,-1],[94,-1],[331,1],[342,1],[674,-1],[1096,1],[1126,1],
-    [1534,-1],[1615,-1],[1625,-1],[1840,1],[2100,-1],[2114,-1],[2276,-1],
-    [2501,1],[2614,-1],[2626,-1],[2788,1],[2961,1],[3072,1],[3085,1]]
-  const cabins=[[117,-1],[949,-1],[1514,-1],[2090,1],[2653,-1],[3044,1]]
   const sites=[],cells=new Map()
   for(const kind of ['stack','cabin'])for(const [s,k] of kind==='stack'?stacks:cabins){
     const stack=kind==='stack',side=k*(stack?7.53:15.2)

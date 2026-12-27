@@ -104,22 +104,22 @@ function fence(w,s,side,length,paint,r){
   }
 }
 
+export const homesteads=[
+  [74,1,16,5.25,2.58,0x397595,thatch,6],
+  [1742,-1,18,5.96,2.97,0x477481,weatheredTile,8],
+  [2698,1,20,5.62,2.74,0x477972,terracotta,6],
+  [2776,-1,14,5.49,2.47,0x2d76a0,thatch,8],
+  [2814,-1,18,5.88,2.77,0x487270,weatheredTile,7],
+  [2853,1,14,5.45,2.53,0x286796,thatch,6],
+  [2904,-1,16,5.74,2.71,0x607a67,terracotta,7],
+  [2955,1,17,5.21,2.49,0x346d92,thatch,7],
+  [2998,1,14,5.65,2.76,0x4c7981,weatheredTile,6],
+  [3065,-1,18,5.9,2.69,0x38619a,thatch,9],
+  [3155,1,16,6.17,2.94,0x6a7260,terracotta,6]
+]
 export function homesteadsByLake(w,m){
   const r=random(2918)
-  const sites=[
-    [74,1,16,5.25,2.58,0x397595,thatch,6],
-    [1742,-1,18,5.96,2.97,0x477481,weatheredTile,8],
-    [2698,1,20,5.62,2.74,0x477972,terracotta,6],
-    [2776,-1,14,5.49,2.47,0x2d76a0,thatch,8],
-    [2814,-1,18,5.88,2.77,0x487270,weatheredTile,7],
-    [2853,1,14,5.45,2.53,0x286796,thatch,6],
-    [2904,-1,16,5.74,2.71,0x607a67,terracotta,7],
-    [2955,1,17,5.21,2.49,0x346d92,thatch,7],
-    [2998,1,14,5.65,2.76,0x4c7981,weatheredTile,6],
-    [3065,-1,18,5.9,2.69,0x38619a,thatch,9],
-    [3155,1,16,6.17,2.94,0x6a7260,terracotta,6]
-  ]
-  for(const [s,side,d,a,b,paint,roof,fences] of sites){
+  for(const [s,side,d,a,b,paint,roof,fences] of homesteads){
     const road=w.track.sample(s),centre=point(road,d*side)
     const heading=road.heading+side*Math.PI/2+.24*(r()-.5)
     const {x,z}=centre

@@ -1,5 +1,70 @@
 import {clamp} from './stages.js'
+import {responses} from './cabinMotion.js'
 import {parts} from './battle/breakage.js'
+import {hash} from './variation.js'
+
+// A glancing impact can have a small delta-v and still deliver a hard
+// local blow. The body coordinates follow the camera when it turns.
+export function impactPosition(k,field){
+  const across=field?.across??1,along=field?.along??0
+  const side=Math.abs(k.x)>.12?clamp(k.x/.57,-1,1):0
+  const end=clamp(-k.z/1.49,-1,1)
+  const row=k.z<-.75?0:k.z>.75?4:2
+  return {pan:.94*clamp(side*across+end*along,-1,1),row,index:row+Number(k.x>0)}
+}
+
+// Low-frequency floor motion arrives through the body just after the
+// pressure front, with a bias towards the side that took the hit.
+function floorPressure(s,k,seed,scale,pitch,lag,pan){
+  if(!s.frameBus)return
+  const strength=scale**1.25*(k.breakaway?.72:1)
+  s.hit(s.sampler.pick('floorThud',seed+641),1.43*strength,pitch,responses.shock.peak+lag,pan*.86,s.frameBus,0)
+}
+
+function barrierSound(s,k,severity,lag,inside,mic){
+  if(!s.takes?.sillBlow||!s.level||s.muted||s.settings?.roadVolume===0)return false
+  const metal=k.material==='steel',wood=['timber','wood','tree','post','sign'].includes(k.material)
+  const rock=['rock','stone','concrete'].includes(k.material)
+  if(!metal&&!wood&&!rock&&!k.carContact)return false
+  const {pan,index,row}=impactPosition(k,s.field)
+  const seed=Math.round(k.at*120)+k.id*1177
+  const scale=clamp(.76*severity+.24*k.closing/8,.04,1)**.79
+  const near=inside&&!mic
+  const rails=s.space?.floor
+  const pitch=1.09-.23*scale+.12*hash(seed+9)
+  // The door skin couples directly into the cabin on the struck side.
+  // Keep the contact point in 3D for the rail, debris and external mics.
+  function fire(name,gain,tune,delay,direct=false,slot=index){
+    const clip=s.sampler.pick(name,seed+Math.round(delay*1000))
+    const volume=gain*scale
+    const place=rails&&(!direct||!near)
+    if(place&&Math.abs(k.x)<=.12){
+      for(const i of [row,row+1])s.hit(clip,volume*.58,tune,delay+lag,0,rails[i],0)
+    }else if(place)s.hit(clip,volume,tune,delay+lag,0,rails[slot],0)
+    else s.hit(clip,volume,tune,delay+lag,mic?0:pan,s.roadBus,0)
+  }
+  // From the seat, the struck side arrives as one heavy blow through the
+  // shell. Outside, the sill rings behind the obstacle's own sound.
+  const surface=k.carContact?'carAttack':metal?'railAttack':wood?'woodAttack':'rockAttack'
+  fire(surface,near?1.9:1.85,pitch,0,true)
+  if(!k.breakaway||k.delta>1.3){
+    // It goes around the vehicle compressor, so it lands at full weight.
+    if(near&&s.takes.blow)
+      s.hit(s.sampler.pick('blow',seed+91),1.65*scale**1.15,pitch*.94,.006+lag,pan*.9,s.frameBus??s.roadBus,0)
+    else fire('sillBlow',near?1.74:.95,pitch*.89,.009,true)
+    fire('beamBlow',near?.81:.59,pitch*.94,.027,false,2+index%2)
+    if(near)floorPressure(s,k,seed,scale,pitch,lag,pan)
+    if(near&&!s.voices?.recoil&&scale>.36)fire('doorShake',.44,.95+.17*hash(seed+5),responses.shock.rebound,false,2+index%2)
+  }
+  if((metal||rock)&&Math.abs(k.along)>3.8&&!k.breakaway)
+    fire(metal?'railTear':'rockTear',.61,clamp(.69+.024*Math.abs(k.along),.76,1.31),.053)
+  if(k.breakaway||scale>.64)fire('fixings',.42,1.01,.087+.048*hash(seed+3))
+  // A hard hit throws stones, splinters and trim into the air. They come
+  // down around the car while the shell is still moving.
+  if(s.takes.debris&&(k.breakaway||scale>.52))
+    fire('debris',(near?1.7:2.4)*clamp((scale-.3)*1.7,.3,1),(wood?1.12:metal?1.2:.97)+.14*hash(seed+13),.05+.05*hash(seed+17))
+  return true
+}
 
 // Each side has a leading water entry. A wave thrown by the other side
 // can arrive a few ticks later. Use the same history on low frame rates and
@@ -48,6 +113,12 @@ export function contactSounds(s,v,inside,mic){
   if(c.leftQuarter>.61)broken|=32
   if(c.rightQuarter>.61)broken|=64
   if(clips&&continuous){
+    const snap=v.kegs?.loose.find(b=>b.roof&&b.at>s.lastPanelTime&&b.at<=v.elapsed)
+    if(snap){
+      const pan=snap.side*panScale
+      s.hit(clips.snap,.39,1.21,0,pan)
+      s.hit(clips.bolt,.25,1.35,.03,pan)
+    }
     const shattered=broken&~s.lastGlass
     if(shattered){
       const side=Number(!!(shattered&76))-Number(!!(shattered&35))
@@ -92,18 +163,23 @@ export function contactSounds(s,v,inside,mic){
   s.lastRack=rack?.releasedAt
   if(c.serial!==s.lastStrike){
     for(const k of c.events){
-      if(k.id<=s.lastStrike||v.elapsed-k.at>.19)continue
+      if(k.id<=s.lastStrike||k.id<=v.recoveredAtStrike||k.at>v.elapsed||v.elapsed-k.at>.19)continue
       const pan=clamp(k.x*1.24,-1,1)*panScale
       const metal=k.material==='steel',soft=k.material==='earth'||k.material==='bale'
       const brittle=k.material==='wood'||k.material==='post'||k.material==='sign'
       const severity=Math.min(1,k.delta*.106+.25*k.stress+(k.breakaway?Math.min(k.material==='post'?.17:.32,k.closing*.016):0))
-      const lag=Math.max(0,k.at-v.elapsed+.018)
+      const lag=s.renderTime!=null?k.at-v.elapsed:0
       const level=(.088+.95*severity)*(soft?.68:1)
       const body=soft?clips.earth:severity<.46?clips.dent:s.crash
-      s.hit(body,level*(brittle?.38:.72),metal?1.18:soft?.91:.89,lag,pan)
-      s.hit(s.tyre,level*.48,.86,.036+lag,pan)
-      if(metal){
-        s.hit(clips.ring,level*(k.breakaway?.69:.52),k.breakaway?.84:1.04,lag,pan)
+      const corner=Math.abs(k.x)>.16?(k.x>0?2:0)+(k.z>0?1:0):undefined
+      s.duck?.(.2+.72*severity,Math.max(0,lag))
+      const local=barrierSound(s,k,severity,lag,inside,mic)
+      if(!local){
+        s.hit(body,level*(brittle?.38:.72),metal?1.18:soft?.91:.89,lag,pan,s.roadBus,.053,corner,k.id)
+        s.hit(s.tyre,level*.48,.86,.036+lag,pan,s.roadBus,.053,corner,k.id)
+      }
+      if(metal&&!local){
+        s.hit(clips.ring,level*(k.breakaway?.69:.52),k.breakaway?.84:1.04,lag,pan,s.roadBus,.053,corner,k.id)
         s.hit(clips.bolt,level*(k.breakaway?.96:.48),k.breakaway?.86:.72,.034+lag,pan)
       }
       if(brittle||k.breakaway)s.hit(clips.snap,level*1.28,brittle?.66:.83,.011+lag,pan)
@@ -117,12 +193,25 @@ export function contactSounds(s,v,inside,mic){
   }
   s.lastStrike=c.serial
   s.lastScreen=c.screen
+  // A tyre lets go with one bang. A pinhole only hisses.
+  s.holes??=[]
+  for(let i=0;i<4;i++){
+    const hole=c.corners?.[i].puncture||0,grown=hole-(s.holes[i]??hole)
+    s.holes[i]=hole
+    if(!continuous||grown<.24||v.tyres[i].bare||!s.takes?.burst)continue
+    s.duck?.(.34*hole,0)
+    const seed=i*47+Math.round(v.elapsed*120),pan=(i<2?-1:1)*panScale
+    s.hit(s.sampler.pick('burst',seed),(inside?1.7:1.9)*(.5+.5*hole),1.04-.1*hole,0,pan,s.roadBus,.04,i)
+    // Inside, the pressure wave also lifts the floor.
+    if(inside&&s.takes.floorThud)s.hit(s.sampler.pick('floorThud',seed),.9*hole,1.12,.004,pan*.6,s.frameBus??s.roadBus,0)
+  }
   // A collapsed carcass slaps the road once per revolution, with the
   // velocity and phase of that wheel. Avoid playing a burst after seeking.
   for(let i=0;i<4;i++){
     const t=v.tyres[i],turn=Math.floor((v.wheelSpin[i]||0)/(2*Math.PI))
     if(!t.bare&&t.normal>.08&&!v.excursion&&t.flat>.11&&Math.abs(t.speed)>1.3&&turn!==s.turns[i]&&Math.abs(turn-s.turns[i])===1){
-      s.hit(s.tyre,t.flat*clamp(.05+.023*Math.abs(t.speed),.05,.36),.76,.006,(i<2?-1:1)*panScale)
+      const pace=Math.abs(t.speed),flap=s.sampler?.pick('flap',i*131+turn)
+      s.hit(flap??s.tyre,t.flat*clamp(.05+.023*pace,.05,.36)*(flap?1.3:1),flap?.84+.011*Math.min(pace,26):.76,.006,(i<2?-1:1)*panScale,s.roadBus,.053,i)
     }
     s.turns[i]=turn
   }

@@ -3,8 +3,15 @@ import {waterSound} from './world/cindrel.js'
 import {cascadeSound} from './world/torrent.js'
 import {gateClips} from './loadBaySound.js'
 import {powertrain} from './engineSound.js'
+import {modelledPowertrain} from './motorSound.js'
+import {passingSound} from './passingSound.js'
+import {cabinRecoil} from './cabinRecoil.js'
+import {powerEvents} from './powerSound.js'
 import {tyreVoices} from './surfaceSound.js'
 import {cabinAir} from './cabinSound.js'
+import {sampler} from './takes.js'
+import {landscape,detailSound,thunderSound} from './soundscape.js'
+import {underbodyMix} from './underbodySound.js'
 import {cues} from './soundBank.js'
 export {cues}
 
@@ -33,8 +40,10 @@ export function instruments(ctx,data){
 
 export function loadVoices(sound,raw){
   const clips=instruments(sound.ctx,raw)
+  const takes=sound.takes
+  if(takes)sound.sampler=sampler(takes,clips)
   const start=sound.ctx.currentTime+.019
-  const motor=powertrain(sound,clips,start)
+  const motor=sound.modelled?modelledPowertrain(sound):powertrain(sound,clips,start)
   const surface=tyreVoices(sound,clips,start)
   const route=pan=>{
     if(!sound.ctx.createStereoPanner)return sound.weatherBus
@@ -44,20 +53,33 @@ export function loadVoices(sound,raw){
   }
   // The roof pair starts on one audio sample. Weather bypasses the vehicle
   // compressor, engine modulation, wheel speed and camera Doppler.
-  const rain=[sound.loop(clips.rain,route(-1),start),sound.loop(clips.rainR,route(1),start)]
-  const outer=[sound.loop(clips.rainOuter,route(-.8)),sound.loop(clips.rainOuter,route(.8),0,3.825)]
+  const pair=(name,pan,a,b=a,offset=0)=>[-1,1].map((side,i)=>
+    sound.loop(takes?.[name]?.[i].buffer??(i?b:a),route(side*pan),start,takes?.[name]?0:i*offset))
+  const rain=pair('rain',1,clips.rain,clips.rainR)
+  const outer=pair('outer',.8,clips.rainOuter,clips.rainOuter,3.825)
   const air=cabinAir(sound,clips,start,route)
-  const stream=[sound.loop(clips.brook,route(-.91)),sound.loop(clips.brook,route(.91),0,3.101)]
-  const falls=[sound.loop(clips.cascade,route(-.91)),sound.loop(clips.cascade,route(.91),0,3.892)]
+  const stream=pair('stream',.91,clips.brook,clips.brook,3.101)
+  const falls=pair('falls',.91,clips.cascade,clips.cascade,3.892)
+  const outside=takes&&landscape(sound,route)
+  const details=takes&&detailSound(sound)
+  const thunder=takes&&thunderSound(sound)
+  const passing=sound.modelled&&sound.space?passingSound(sound,takes?.wind?.[1].buffer??clips.air,start):null
   return {
-    clips,engine:motor.engine,gate:gateClips(clips),surface,
-    drive(set,v,crank,load,cam,shift,mic,field,profile,open,startFade){
+    clips,motor,engine:motor.engine,gate:gateClips(clips),surface,jounce:details?.jounce,
+    underbody:takes?.flint&&underbodyMix(sound),
+    recoil:takes?.bodyFlex&&cabinRecoil(sound),
+    pedal:takes?.draw&&powerEvents(sound),
+    drive(set,v,crank,load,cam,shift,mic,field,profile,open,startFade,view){
+      passing?.(set,v,cam===0,cam,mic,field,view,sound.renderTime??sound.ctx.currentTime)
       motor.drive(set,v,crank,load,cam,shift,field,profile,startFade)
       surface.drive(set,v,cam,mic,field)
       const interior=cam===0,hood=cam===1
       const listener=mic?.listener,ear=listener||v
       const speed=mic?0:Math.min(v.speed/125,1)
       const shower=Math.sqrt(v.climate?.rain||0)
+      outside?.(set,ear,interior,v.wiper?.clock??v.elapsed,shower,speed)
+      details?.update(v,cam,mic,load,profile)
+      thunder?.(v,interior,mic)
       for(let i=0;i<2;i++){
         const cover=1-(ear.cover||0)*(i?.92:.72)
         set(rain[i].gain,cover*shower*(mic?0:interior?.126:hood?.075:.039),.097)
@@ -75,10 +97,10 @@ export function loadVoices(sound,raw){
     },
     wipe(v,cam){
       const forward=v.wiper.strokes%2!==0
-      const clip=forward?clips.swish:clips.return
       const wet=v.wiper.turns<v.wiper.washTo?1:
         Math.min(1,v.climate.rain*(1-(v.cover||0))*(1+Math.abs(v.u)*.019))
       const dt=v.wiper.duration*.5
+      const clip=sound.sampler?.pick(wet<.21?'drywipe':'wiper',v.wiper.strokes)??(forward?clips.swish:clips.return)
       const strength=cam===0?.081:cam===1?.037:.012
       sound.hit(clip,strength*(1-.38*wet),clip.duration/dt,0,forward?-.14:.13,sound.weatherBus,0)
       if(!forward)sound.hit(clips.park,strength*.57,1,dt-.049,.11,sound.weatherBus,0)

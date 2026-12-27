@@ -28,7 +28,7 @@ const mime = {
   hdr:'application/octet-stream',
   jpeg:'image/jpeg', avif:'image/avif', gif:'image/gif', ico:'image/x-icon',
   woff:'font/woff', woff2:'font/woff2', ttf:'font/ttf', otf:'font/otf',
-  json:'application/json', mp3:'audio/mpeg', wav:'audio/wav', ogg:'audio/ogg',
+  json:'application/json', mp3:'audio/mpeg', wav:'audio/wav', ogg:'audio/ogg', flac:'audio/flac',
   glb:'model/gltf-binary', gltf:'model/gltf+json'
 }
 const publicDir = join(root, 'public')
@@ -94,7 +94,7 @@ html = html.replace(/<script\b[^>]*src="[^"]+"[^>]*><\/script>/i,'')
 if (/\b(?:src|href)=["'](?!data:|#)/i.test(html) || /url\((?!["']?(?:data:|#))/i.test(style)) {
   throw new Error('Portable HTML or CSS still references a separate file.')
 }
-const policy = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src data: blob:"
+const policy = "default-src 'none'; script-src 'unsafe-inline' data:; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src data: blob:"
 html = html.replace('<head>', '<head>\n  <meta http-equiv="Content-Security-Policy" content="'+policy+'">')
   .replace('</head>', () => '<style>'+style+'</style>\n</head>')
   .replace('</body>', () => data+'\n<script type="module">'+code+'</script>\n</body>')

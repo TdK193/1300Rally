@@ -383,6 +383,6 @@ export function createExterior(entry) {
       .map(o=>({geometry:o.geometry,tone:tones.get(o.material)}))
     return {panels,ride:.442}
   }
-  return {root,update,setFinish,silhouette,mirrors,prepareRear,prepareStage,loose:damage.loose,
+  return {root,update,setFinish,silhouette,mirrors,outlet:exhaust.outlet,prepareRear,prepareStage,loose:damage.loose,
     get frontBay(){return shape?.eleven?kit.well:engine?.fixed}}
 }

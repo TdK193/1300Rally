@@ -215,6 +215,7 @@ function underside(v,ground){
     v.rollRate-=x*force*ny/k.rollInertia
     v.scrape=Math.max(v.scrape,clamp(Math.abs(v.u)*.038,0,1))
     v.contactSurface='rock'
+    v.hitSide=Math.sign(x)
     if(closing>1.8&&force>115){
       const event=strike(v,{x,y:h,z:-a,nx,ny,nz:-nf,material:'rock',closing,
         delta:Math.min(closing,force*4.8/c.mass),along:v.u,

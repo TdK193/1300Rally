@@ -64,6 +64,8 @@ export class Vehicle {
     if(this.track.circuit)s=wrapStation(this.track,s)
     this.film.surges=[]
     this.film.splash=0
+    // Keep the dents through recovery, but leave the blow at the crash.
+    this.recoveredAtStrike=this.condition.serial
     this.roadContacts=new RoadContacts()
     Object.assign(this,{s,field:null,excursion:null,offset,yaw:0,u:0,v:0,rate:0,steer:0,aim:0,rackRate:0,feedback:0,gas:0,brake:0,
       drive:{coupled:!!this.spec.centreDiff},shaftForce:0,limiting:false,gear:1,rpm:this.condition.failure?0:this.spec.idle,roll:0,pitch:0,heave:0,spin:0,revWait:0,
@@ -88,13 +90,14 @@ export class Vehicle {
   get finished(){return !this.track.circuit&&this.s>=this.track.length&&!this.condition.failure}
   get retired(){return !!this.condition.failure&&(this.excursion?!!this.excursion.stranded:this.condition.still>.92)}
   get view(){
+    const ratio=this.spec.steeringRatio||steeringRatio
     return {field:this.field,audience:this.audience,wreckage:this.wreckage,debris:this.debris,barriers:this.barriers,excursion:this.excursion,litres:this.litres,condition:this.condition,steer:this.steer,spin:this.spin,brake:this.brake,gear:this.gear,rpm:this.rpm,
       fourWheelDrive:!!this.drive.coupled,countdown:this.countdown,
       carrier:this.carrier,kegs:this.kegs,roll:this.roll+this.kickRoll,pitch:this.pitch+this.kickPitch,heave:this.heave,speed:this.speed,
       shiftWait:this.shiftWait,oldGear:this.oldGear,brakeReach:this.brakeReach,
       lateral:this.ay,forward:this.ax,turnRate:this.rate,shakeSpeed:this.shake,
       tyres:this.tyres,wheelSpin:this.wheelSpin,wheelSteer:this.wheelSteer,odometer:this.odometer,
-      wheelDrop:this.wheelDrop,steeringAngle:this.steer*(this.spec.steeringRatio||steeringRatio),
+      wheelDrop:this.wheelDrop,steeringAngle:this.steer*ratio,steeringSpeed:this.rackRate*ratio,
       throttle:this.gas,time:this.elapsed,penalty:this.penalty,slip:this.slip,lights:this.lights,handbrake:this.handbrake,
       history:this.history,film:this.film,parkedFor:this.wiper.clock-this.wiper.parkedAt,period:this.wiper.duration,
       rain:this.climate.rain,rainClock:this.wiper.clock,sweep:this.wiper.turns,screen:this.wiper,cover:this.cover}

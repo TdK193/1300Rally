@@ -1,8 +1,14 @@
 import {clamp} from './stages.js'
+import {hash} from './variation.js'
 
 // The event holds the side and a repeatable take. No new random draws
 // when a film cuts to another camera or runs at quarter speed.
 const steel=['floorTick','sillTap','panKnock','archRing']
+const wheelHits={
+  tar:['tarTick','peck','grit','ping'],packed:['crumble','peck','grit','ping'],
+  shale:['shard','stones','ping','bounce'],earth:['earthHit','liner','crumble','ping'],
+  clay:['clayHit','wetTap','mud','splatter'],wetRock:['wetTap','grit','stones'],silt:['wetTap','splatter']
+}
 const detail=(s,e)=>e.kind==='landing'?1:s.settings?.roadDetail??1
 
 // Project a car-fixed emitter onto the camera's right vector. A rear
@@ -18,7 +24,7 @@ export function orientSound(field,v,view,mic){
   field.along=clamp(axis[0]*s-axis[2]*c,-1,1)
 }
 
-function layers(e,inside,hood,play){
+function layers(e,inside,hood,play,take){
   const {kind,front,force:f,seed}=e
   const pitch=.87+(seed*11%1)*.29
   const arch=inside?1.19:front===hood?1:.88
@@ -58,7 +64,9 @@ function layers(e,inside,hood,play){
     case 'landing':
       play('tyre',.19+.54*f,pitch*(front?.92:.78))
       play(front?'clunk':'drop',.071+.29*f,pitch*1.09,.025,.66)
-      if(inside&&f>.39)play('panelSkip',.128*f,pitch*1.32,.074,-.56)
+      // A real flight ends with the whole car on its springs and the road
+      // surface bursting out from under it.
+      if(f>.42)take?.('touchdown',(inside?2.25:1.9)*(f-.3),pitch*(front?1.04:.94),.002)
       break
     case 'grit':
       play('ricochet',(inside?.48:hood?.38:.23)*f,pitch*1.22)
@@ -74,6 +82,7 @@ function layers(e,inside,hood,play){
 export function roadSounds(s,v,cam,mic){
   const log=v.roadContacts,previous=s.contactClock
   s.contactClock=v.elapsed
+  s.voices?.underbody?.update(v,cam,mic,previous)
   if(!log||!log.count||!(v.elapsed>previous)||v.elapsed-previous>.22||
      !s.level||s.muted||s.settings?.roadVolume===0)return
   const list=log.events
@@ -86,8 +95,30 @@ export function roadSounds(s,v,cam,mic){
     if(e.at<=previous||e.at>v.elapsed)continue
     origin??=e.at
     const delay=e.at-origin,pan=scale*clamp(across*e.side+along*(e.front?1:-1),-1,1)
+    const arch=(e.side>0?2:0)+(e.front?0:1)
+    const bank=wheelHits[e.material]
+    if(bank&&s.takes?.shard&&(e.kind==='mud'||e.kind==='stone')){
+      // The tread and the floor now share the material, with a much
+      // shorter impact here. Let the moving layer supply the tail.
+      const seed=Math.round(e.seed*1e7)+(v.soundSeed||0),key=bank[Math.floor(hash(seed)*bank.length)]
+      const muted=key==='liner'||key==='wetTap'
+      const size=hash(seed+1)
+      const energy=e.force*(.39+.61*size)
+      const gain=detail(s,e)*(.045+.39*energy)*(inside?1.1:.88)*(muted?.55:1)
+      const pitch=1.1-.19*size+.065*hash(seed+2)
+      s.hit(s.sampler.pick(key,seed),gain,pitch,delay+.004+.011*hash(seed+3),pan,s.contactBus,0,arch,seed)
+      if(energy>.65&&hash(seed+4)<.31){
+        const grit=e.kind==='mud'?'splatter':e.material==='packed'?'crumble':'blast'
+        s.hit(s.sampler.pick(grit,seed+7),gain*.38,.96*pitch,delay+.022+.044*hash(seed+5),pan,s.contactBus,0,arch,seed+7)
+      }
+      continue
+    }
     layers(e,inside,hood,(name,level,pitch,lag=0,width=1)=>{
-      s.hit(s.voices.clips[name],level*detail(s,e),pitch,delay+lag,pan*width,s.contactBus??s.roadBus,0)
+      s.hit(s.voices.clips[name],level*detail(s,e),pitch,delay+lag,pan*width,s.contactBus??s.roadBus,0,
+        width>.6&&Math.abs(e.side)>.2?arch:undefined,Math.round(e.seed*1e7))
+    },(name,level,pitch,lag)=>{
+      const seed=Math.round(e.seed*1e7),clip=s.sampler?.pick(name,seed)
+      if(clip)s.hit(clip,level,pitch,delay+lag,pan,s.roadBus,0,arch,seed)
     })
   }
 }
