@@ -40,7 +40,9 @@ export class Pack{
       root.traverse(o=>{if(o.isMesh)o.layers.disable(0)})
       view.scene.add(root)
     }
-    this.rivals=race.entries.slice(1).map((e,i)=>{
+    this.rivalList=race.entries.filter(e=>e!==race.player)
+    this.rivalBy=new Map(this.rivalList.map((e,i)=>[e.index,i]))
+    this.rivals=this.rivalList.map((e,i)=>{
       const model=this.models.get(e.car)
       const lamps=view.world.lamps
       shadowShape(e.car.dynamics,model.root.userData.shutterBounds,lamps.rivalShape.value[i],
@@ -57,12 +59,15 @@ export class Pack{
     view.spray.clear()
     view.world.paths?.clear()
   }
+  rivalModel(index){return this.rivals[this.rivalBy?.get(index)??index-1]}
   update(view,dt){
     const lamps=view.world.lamps
     view.world.paths.field(this.race)
+    const list=this.race.entries.filter(e=>e!==this.race.player)
+    this.rivalList=list
     for(let i=0;i<5;i++){
-      const e=this.race.entries[i+1],v=e.vehicle
-      const model=this.rivals[i],root=model.root
+      const e=list[i],v=e.vehicle
+      const model=this.models.get(e.car),root=model.root
       placeCar(root,v)
       const metres=root.position.distanceTo(view.cam.position)
       const limit=view.quality==='low'?145:224
@@ -117,6 +122,7 @@ export class Pack{
     this.view.pack=null
     this.view=null
     this.rivals=[]
+    this.rivalBy=null
     this.race=null
   }
   dispose(){

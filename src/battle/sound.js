@@ -147,7 +147,7 @@ export class FieldAudio{
       const old=this.seats[index]
       let pan=0,gain=1,pitch=1,delay=0
       if(old.voice){
-        const position=rivals[i-1].root.position
+        const position=view.pack.rivalModel(index).root.position
         // Use the same height above the chassis origin as PanShot.
         const field=relativeSound(v,mic?null:race.player.vehicle,position.x-p.x,position.z-p.z,
           rightX,rightZ,mic?position.y+.786-p.y:0)

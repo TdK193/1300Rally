@@ -55,6 +55,24 @@ body[data-screen=battle] #footer{right:var(--edge)}
 .battlePace button:before{content:'';position:absolute;inset:0;z-index:-1;transform:skewX(-9deg);background:#253239da;border-bottom:3px solid transparent}
 .battlePace [aria-pressed=true]:before{background:#33434deb;border-color:var(--gold)}
 .battlePace [aria-pressed=true],.battlePace button:hover,.battleCar button:hover{color:var(--gold)}
+.netPanel{
+  display:flex;flex-wrap:wrap;align-items:center;gap:.75em;width:100%;
+  background:linear-gradient(110deg,#223036ee,#161f25ce);transform:skewX(-9deg);
+  padding:1.1vh 1.6em;color:var(--paper);flex-shrink:0
+}
+.netPanel>*{transform:none}
+.netRoom{display:flex;align-items:center;gap:.5em;font-size:clamp(12px,min(1.3vw,2.4vh),27px);font-weight:700}
+.netRoom input{
+  width:7em;padding:.42em .55em;background:#10161a;border:2px solid #e6e9df44;
+  color:var(--paper);font:800 1.35em/1 var(--display);letter-spacing:.12em;text-transform:uppercase
+}
+.netJoin{padding:.6em 1.1em;font-weight:700;background:#33434d;border:2px solid var(--hot);color:var(--paper)}
+.netJoin:hover{color:var(--gold)}
+.netRoster{display:flex;gap:.4em;margin-left:auto}
+.netSeat{padding:.5em .75em;background:#10161a;border-bottom:2px solid #e6e9df33;font-size:clamp(11px,min(1.2vw,2.2vh),24px)}
+.netSeat.self{border-color:var(--gold);color:var(--gold)}
+.netNote{width:100%;margin:.35vh 0 0;color:#f3f5ef;font-size:clamp(11px,min(1.24vw,2.18vh),25px);font-weight:600}
+.netNote kbd{font:700 .8em/1 'Barlow',sans-serif;background:#151c1d;color:#fff4d8;padding:.12em .4em;border-bottom:2px solid #634210}
 .gold.launchBattle{
   font-size:clamp(17px,min(1.92vw,3.72vh),46px);height:8.5vh;width:100%;
   padding:0 7%;gap:.3em;white-space:nowrap;flex-shrink:0

@@ -65,7 +65,7 @@ export function loadingBattle(){
   return `<section class="loading">${badge}<h2>Rally battle</h2>
     <div class="loadingBar"></div><p role="status">Preparing the starting grid</p></section>`
 }
-export function battleMenu({track,car,difficulty,dynamic=false},record){
+export function battleMenu({track,car,difficulty,dynamic=false},record,net=''){
   return `<section class="battleSetup">
     <div class="battleBrief">${badge}
       <h2>Rally <em>Battle</em></h2>
@@ -84,6 +84,7 @@ export function battleMenu({track,car,difficulty,dynamic=false},record){
       <button class="gold launchBattle" data-act="launch" aria-keyshortcuts="Enter">
         <span>Press <kbd>Enter</kbd> to start</span>${icon('go')}
       </button>
+      ${net}
     </div>
     <div class="battleGarage">
       <div class="battleCar" style="${colour(car)}" aria-live="polite">

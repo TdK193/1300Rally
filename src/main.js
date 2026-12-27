@@ -17,6 +17,7 @@ import './hud.css'
 import './battle/menu.css'
 import './battle/hud.css'
 import {BattleSession} from './battle/session.js'
+import {driveBot} from './battle/drivers.js'
 import {BattleReplay} from './battle/playback.js'
 import {BattleFilm} from './battle/camera.js'
 import {loadingBattle,battleFilm} from './battle/menu.js'
@@ -261,6 +262,8 @@ async function setupBattle(){
     if(screen!=='loading')return
     phase='stage'
     battle??=new BattleSession(view,store,get,car,$('battleHud'))
+    battle.onRefresh=()=>{if(screen==='battle')ui.innerHTML=battle.setup()}
+    battle.onStartRace=showFilm=>startBattle(showFilm)
     await battle.preview()
     if(screen==='loading')page('battle',battle.setup())
   }catch(error){failed(error,phase)}
@@ -555,7 +558,8 @@ async function action(act){
       break
     }
     case 'circuit':case 'strength':case 'choose':case 'machine':chooseBattle(type,arg);break
-    case 'launch':if(screen==='battle')startBattle(true);break
+    case 'netjoin':if(screen==='battle'&&battle.netJoin())ui.innerHTML=battle.setup();break
+    case 'launch':if(screen==='battle'){if(battle.net)battle.launchOnline();else startBattle(true)}break
     case 'rematch':if(screen==='podium')startBattle(false);break
     case 'select':startMenu(full);break
     case 'stage':select(Number(arg),true);break
@@ -845,6 +849,7 @@ window.addEventListener('resize',()=>{
     if(vehicle&&document.body.classList.contains('render'))view.draw(retirement?.vehicle??vehicle,mode,0,settings.shake)
   }
 })
+if(import.meta.env.DEV)window.game={get battle(){return battle},get screen(){return screen},get controls(){return controls},driveBot:driveBot}
 $('view').addEventListener('webglcontextlost',e=>{
   e.preventDefault();audio.stop()
   replay?.fieldAudio?.dispose()
@@ -917,7 +922,7 @@ function renderFrame(now){
       const race=battle.race,lost=!!vehicle.excursion,held=race.player.recoveryUntil
       stepBank+=dt
       while(stepBank>=stepSize&&race.player.status==='racing'){
-        battle.tape.advance(race,controls.read(),settings)
+        battle.advance(race,controls.read(),settings)
         stepBank-=stepSize
       }
       if(!lost&&vehicle.excursion)feedback('Off the road   ·   Backspace to recover',3)

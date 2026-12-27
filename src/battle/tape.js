@@ -76,7 +76,7 @@ export class BattleTape{
       block.inputs.push({...input,bot:!input,tick:race.tick,
         sensitivity:settings.sensitivity,transmission:settings.transmission})
     }
-    this.controls[0]=input
+    if(this.controls.length<2)this.controls[0]=input
     race.step(this.controls,settings)
     this.tick=race.tick
     this.recordLines(race)
