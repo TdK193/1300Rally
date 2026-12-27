@@ -1,14 +1,20 @@
 import {contactSounds,splashSounds} from './impactSound.js'
+import {FailureSound,LoosePanels} from './failureSound.js'
 import {orientSound,roadSounds} from './contactSound.js'
 import {engineCover,drivelineSounds} from './engineSound.js'
 import {createReflections,updateReflections} from './roadsideSound.js'
 import {fieldMix} from './fieldSound.js'
 import {LoadBaySound,loadKnock,hatchGap,hatchContact} from './loadBaySound.js'
 import {CrowdSound} from './crowdSound.js'
+import {Workroom} from './workroomSound.js'
+import {LandmarkSound} from './landmarkSound.js'
+import {bedGain} from './placeCues.js'
 import {fetchRecordings,loadVoices} from './recordings.js'
+import {carAcoustics,tripodAxis} from './acoustics.js'
+import {fetchTakes,hash} from './takes.js'
+import {loadMotor} from './motorSound.js'
 
 const clamp=x=>Math.max(0,Math.min(1,x))
-const scatter=()=>Math.random()*2-1
 
 // A pair of mics fixed on a verge. Only the approaching source changes
 // pitch. The weather, torrent and reflected field stay around the listener.
@@ -52,19 +58,19 @@ function enginePosition(field,cam,profile,mic,lid){
 export class Sound {
   constructor(){this.ctx=null;this.level=.72;this.muted=false;this.running=false}
 
-  // One local PCM file serves gameplay and offline highlights. If an
-  // interrupted fetch fails, the next user gesture can request it again.
+  // Recordings are shared by gameplay and offline highlights.
   prepare(){
     if(this.voices||this.raw)return Promise.resolve()
-    return this.pending??=fetchRecordings()
-      .then(data=>this.install(data))
+    return this.pending??=Promise.all([fetchRecordings(),fetchTakes()])
+      .then(([data,takes])=>{this.takes=takes;this.install(data)})
       .catch(error=>console.warn('Game sound unavailable',error))
       .finally(()=>{this.pending=null})
   }
 
   install(raw){
     if(this.voices)return
-    if(!this.ctx){this.raw=raw;return}
+    // Hold the recordings until the audio thread has the engine model.
+    if(!this.ctx||this.loading){this.raw=raw;return}
     this.raw=null
     try {
       this.voices=loadVoices(this,raw)
@@ -98,13 +104,23 @@ export class Sound {
       // recording enters downstream alongside the other ambient sounds.
       this.vehicleBus=ctx.createGain()
       const limiter=ctx.createDynamicsCompressor()
-      limiter.threshold.value=-12;limiter.ratio.value=5
-      limiter.attack.value=.004;limiter.release.value=.15;limiter.knee.value=9
+      // Slow enough to let a stone or a gear lever through untouched. The
+      // difference between coasting and full throttle must survive.
+      limiter.threshold.value=-13;limiter.ratio.value=2
+      limiter.attack.value=.018;limiter.release.value=.24;limiter.knee.value=12
       const softClip=ctx.createWaveShaper()
-      softClip.curve=Float32Array.from({length:2049},(_,i)=>.95*Math.tanh((i/1024-1)*1.25))
+      softClip.curve=Float32Array.from({length:4097},(_,i)=>{
+        const x=i/2048-1,a=Math.abs(x)
+        return a<=.62?x:Math.sign(x)*(.62+.33*Math.tanh((a-.62)/.33))
+      })
       softClip.oversample='2x'
-      const rumbleCut=this.filter('highpass',24,.05)
-      this.vehicleBus.connect(rumbleCut).connect(limiter).connect(softClip).connect(this.bus)
+      const rumbleCut=this.filter('highpass',32,.6)
+      // The empty saloon body booms as the firing rate crosses its first
+      // air mode. Clear the low mids so the tyres and gears stay distinct.
+      this.boom=this.filter('peaking',86,.85);this.boom.gain.value=0
+      const clear=this.filter('peaking',235,.75);clear.gain.value=-2.6
+      const presence=this.filter('highshelf',2100,.5);presence.gain.value=3.2
+      this.vehicleBus.connect(rumbleCut).connect(this.boom).connect(clear).connect(presence).connect(limiter).connect(softClip).connect(this.bus)
       this.direct=ctx.createGain()
       this.air=this.filter('lowpass',21000,.11)
       this.direct.connect(this.air)
@@ -113,8 +129,17 @@ export class Sound {
       else this.air.connect(this.vehicleBus)
       this.ignition=ctx.createGain()
       this.engineBus=ctx.createGain()
-      this.engineBus.connect(this.ignition).connect(this.direct)
+      // A hard blow pushes the motor and the weather down for a moment, as
+      // it does to an ear. The impact itself needs no extra level.
+      this.shade=ctx.createGain()
+      // Bring forward the bite between the low orders and the gear teeth.
+      // Off for the recorded engines, which were mixed without it.
+      this.voicing=this.filter('peaking',980,.42);this.voicing.gain.value=0
+      this.engineBus.connect(this.ignition).connect(this.voicing).connect(this.shade).connect(this.direct)
       this.roadBus=ctx.createGain();this.roadBus.connect(this.direct)
+      // Short, peak-controlled body resonances bypass the engine compressor.
+      // They still pass through the cabin, mute, road fader and final limiter.
+      this.frameBus=ctx.createGain();this.frameBus.connect(this.bus)
       // Bring out short arch and glass transients through the cabin
       // filter without brightening the whole road or ducking the motor.
       this.contactBus=this.filter('peaking',1870,.78)
@@ -126,16 +151,40 @@ export class Sound {
       this.weatherBus.connect(ambient).connect(this.bus)
       this.mix(this.settings)
       this.echo=createReflections(this)
+      this.space=carAcoustics(this)
       this.pipe=this.filter('lowpass',660,1)
-      const body=this.filter('peaking',154,.9)
-      body.gain.value=1.6
-      this.pipe.connect(body).connect(this.engineBus)
+      // Keep the low exhaust pulses audible under the mechanical noise.
+      const body=this.filter('peaking',108,.82)
+      body.gain.value=1.5
+      const edge=this.filter('peaking',740,.69)
+      edge.gain.value=1.9
+      this.pipe.connect(body).connect(edge).connect(this.space?.pipe??this.engineBus)
       this.inlet=this.filter('lowpass',1800,.5)
-      this.inlet.connect(this.engineBus)
-      if(this.raw)this.install(this.raw)
+      const throat=this.filter('peaking',1080,.76)
+      throat.gain.value=2.2
+      this.inlet.connect(throat).connect(this.space?.inlet??this.engineBus)
+      if(ctx.audioWorklet){
+        this.loading=loadMotor(ctx).then(ok=>{
+          this.modelled=ok
+          this.voicing.gain.value=ok?5.5:0
+          this.loading=null
+          this.mix(this.settings)
+          if(this.raw)this.install(this.raw)
+        })
+      }else if(this.raw)this.install(this.raw)
     }
     if(!offline&&!this.voices&&!this.pending)this.prepare()
     if(!offline&&(this.ctx.state==='suspended'||this.ctx.state==='interrupted'))this.ctx.resume().catch(()=>{})
+    return this.loading
+  }
+
+  // Impacts lower the continuous sound briefly instead of piling on top.
+  duck(amount,delay=0){
+    const gain=this.shade?.gain
+    if(!gain||!(amount>.04))return
+    const at=(this.renderTime??this.ctx.currentTime)+Math.max(0,delay)
+    gain.setTargetAtTime(1-Math.min(.8,amount),at,.005)
+    gain.setTargetAtTime(1,at+.11,.19)
   }
 
   filter(type,hz,q){
@@ -151,12 +200,16 @@ export class Sound {
     return {gain:gain.gain,rate:src.playbackRate}
   }
 
-  hit(buffer,level,pitch,delay=0,pan=0,dest=this.roadBus,variation=.053){
+  hit(buffer,level,pitch,delay=0,pan=0,dest=this.roadBus,variation=.053,arch,seed=this.eventSeed){
     if(!buffer||this.muted||!this.level||level<=0)return
     const c=this.ctx,src=c.createBufferSource(),g=c.createGain()
-    src.buffer=buffer;src.playbackRate.value=pitch*(variation?1+variation*scatter():1)*(this.field?.source??1)
+    const key=(seed||0)+Math.round(pan*883+delay*3571+pitch*73)
+    src.buffer=this.sampler?.replace(buffer,key)??buffer
+    src.playbackRate.value=pitch*(1+variation*(hash(key)-.5)*2)*(this.field?.source??1)
     g.gain.value=level;src.connect(g)
-    if(pan&&c.createStereoPanner){
+    if(this.space&&arch!=null){
+      g.connect((dest===this.contactBus?this.space.contacts:this.space.wheels)[arch])
+    }else if(pan&&c.createStereoPanner){
       const side=c.createStereoPanner()
       side.pan.value=pan
       g.connect(side).connect(dest)
@@ -166,12 +219,17 @@ export class Sound {
       src.onended=()=>this.impulses.delete(src)
     }
     src.start(Math.max(0,(this.renderTime??c.currentTime)+delay/(this.speed??1)+(this.field?.delay??0)))
+    return src
   }
 
   mix(settings={}){
-    for(const channel of ['engine','road','weather']){
-      const gain=this[channel+'Bus'].gain
-      const value=settings[channel+'Volume']??1
+    // With a full-range cabin, gravel under the floor stands level with the
+    // motor and the wind joins in at speed.
+    const trim=this.modelled?{engine:.72,road:1.75,weather:2.7,frame:1.35}:null
+    for(const channel of ['engine','road','weather','frame']){
+      const gain=this[channel+'Bus']?.gain
+      if(!gain)continue
+      const value=(settings[(channel==='frame'?'road':channel)+'Volume']??1)*(trim?.[channel]??1)
       if(this.running)gain.setTargetAtTime(value,this.ctx.currentTime,.018)
       else {
         gain.cancelScheduledValues?.(this.ctx.currentTime)
@@ -200,6 +258,35 @@ export class Sound {
     src.start()
   }
 
+  // A lamp hums, somebody puts a spanner down and rain falls on the roof
+  // while the car stands in the garage. The car's own mix is silent here.
+  room(open,cam){
+    if(open===!!this.shed){this.shed?.hands.update(this,cam);return}
+    const c=this.ctx,t=c?.currentTime
+    if(!open){
+      this.shed.gain.gain.setTargetAtTime(0,t,.12)
+      for(const node of this.shed.nodes)node.stop(t+.9)
+      const hands=this.shed.hands;this.shed.nodes[0].onended=()=>hands.end()
+      this.shed=null
+      return
+    }
+    const pair=this.takes?.places?.workroom?.[0]
+    if(!pair||!this.master||!c.createStereoPanner)return
+    const gain=c.createGain()
+    gain.gain.value=0
+    gain.gain.setTargetAtTime(bedGain*.32*(this.settings?.weatherVolume??1),t,.7)
+    gain.connect(this.master)
+    const nodes=pair.map((buffer,i)=>{
+      const node=c.createBufferSource(),side=c.createStereoPanner()
+      node.buffer=buffer;node.loop=true
+      side.pan.value=i?.95:-.95
+      node.connect(side).connect(gain)
+      node.start(t+.05)
+      return node
+    })
+    this.shed={gain,nodes,hands:new Workroom(this,gain)}
+  }
+
   ui(cue){
     const clip=this.voices?.clips[cue]
     if(!clip||this.muted||!this.level)return
@@ -220,29 +307,45 @@ export class Sound {
     this.panelMix=null
     for(const src of this.impulses||[])src.stop(this.ctx.currentTime+.036)
     this.impulses?.clear()
+    this.voices?.underbody?.stop()
+    this.voices?.pedal?.reset()
+    this.voices?.recoil?.reset()
+    this.voices?.motor?.rest?.()
     this.crowd?.clear()
+    this.landmarks?.clear(this.ctx.currentTime+.036)
     this.bus.gain.setTargetAtTime(0,this.ctx.currentTime,.014)
   }
 
   update(vehicle,profile,cam,mic=null,rate=1,view=null){
     if(!this.ctx||!this.voices)return
     const field=this.field=perspective(mic,rate)
+    if(this.space&&view?.ext?.root?.quaternion&&view.cam?.matrixWorld)field.axis=tripodAxis(mic)
     orientSound(field,vehicle,view,mic)
     enginePosition(field,cam,profile,mic,vehicle.condition?.trunk||0)
     const workshop=cam==='engine'
     if(!workshop)engineCover(vehicle,profile,field,cam)
     if(workshop)cam=1
     const t=this.renderTime??this.ctx.currentTime
+    this.eventSeed=Math.round(vehicle.elapsed*120)
     const {rpm,gas,gear,impact,clutch=0,bump=0}=vehicle
     const inside=cam===0,hood=cam===1
     const set=(p,x,d=.035)=>p.setTargetAtTime(x,t,d)
     this.speed=rate
+    // Wireless headphones can play a fifth of a second late. Hold the flames
+    // back as long, less the frame or so the display itself takes.
+    this.tail=workshop?null:view?.tailpipe
+    if(this.tail)this.tail.lag=this.renderTime!=null?0:rate*Math.min(.3,Math.max(0,(this.ctx.outputLatency||0)-.016))
     if(this.direct){
       set(this.direct.gain,field.gain,.018)
       set(this.air.frequency,field.hz,.022)
-      if(this.stereo)set(this.stereo.pan,field.pan,.016)
+      if(this.stereo)set(this.stereo.pan,field.axis?0:field.pan,.016)
     }
-    if(!this.running){
+    if(!this.running||this.soundSeed!==vehicle.soundSeed){
+      this.soundSeed=vehicle.soundSeed
+      this.sampler?.clear(this.soundSeed)
+      this.voices.pedal?.reset()
+      this.voices.recoil?.reset()
+      this.voices.underbody?.stop()
       this.impulses??=new Set()
       this.lastHit=impact;this.lastGear=gear;this.lastBump=vehicle.bumpCount
       this.gearTime=-Infinity
@@ -258,17 +361,20 @@ export class Sound {
       this.lastPanelTime=-Infinity
       this.doorAngles=[0,0,0,0]
       this.turns=[NaN,NaN,NaN,NaN]
+      this.holes=[]
+      this.trouble?.reset();this.panels?.reset()
       this.lastGas=gas
       this.lastFailure=vehicle.condition?.failure
       this.running=true;set(this.bus.gain,1,.025)
       this.keyTurn=workshop?t:-Infinity
       if(workshop){
         const starter=profile.twinCarbs||profile.rearEngine||profile.sixteenValve?'fire':'start'
-        this.hit(this.voices.clips[starter],.67,1,0,0,this.engineBus,0)
+        this.hit(this.voices.clips[starter],this.modelled?.4:.67,1,0,0,this.space?.inlet??this.engineBus,0)
       }
     }
     const damage=vehicle.condition
     const bay=profile.loadBay,open=bay?hatchGap(damage):0
+    field.bay=!!bay
     const seated=inside&&!!bay
     if(seated&&!this.bay&&this.direct&&this.ctx.createBiquadFilter)this.bay=new LoadBaySound(this,bay)
     this.bay?.update(set,seated,open)
@@ -282,15 +388,18 @@ export class Sound {
       }
       this.lastFailure=failed
     }
+    if(!workshop){
+      (this.trouble??=new FailureSound(this)).update(set,vehicle,rpm,inside)
+      ;(this.panels??=new LoosePanels()).update(this,vehicle,inside)
+    }
     const competition=!!(profile.twinCarbs||profile.sixteenValve)
     const rev=competition?clamp((rpm-1060)/5720):clamp((rpm-850)/4800)
     const shift=clamp((clutch-.015)/.08)
     const load=gas*(1-.88*shift)*(vehicle.limiting||rpm>(vehicle.spec?.redline||5650)?.22:1)
-    // Valve and exhaust samples already contain small fluctuations in
-    // timing and level. The simulation alone drives their common pitch.
+    // The vehicle sets one common crank speed for the entire powertrain.
     const crank=Math.max(50,rpm*profile.cylinders*.25)
     const startFade=workshop?clamp((t-this.keyTurn-.53)*1.44+gas):1
-    this.voices.drive(set,vehicle,crank,load,cam,shift,mic,field,profile,open,startFade)
+    this.voices.drive(set,vehicle,crank,load,cam,shift,mic,field,profile,open,startFade,view)
     if(!mic&&vehicle.wiper?.strokes>this.lastSwipe)this.voices.wipe(vehicle,cam)
     if(!mic&&vehicle.wiper?.washes>this.lastWash)
       this.hit(this.voices.clips.washer,inside?.12:hood?.067:.024,1,0,-.08,this.weatherBus,0)
@@ -298,19 +407,25 @@ export class Sound {
     if(view?.cam&&this.ctx.createBiquadFilter&&!workshop){
       this.crowd??=new CrowdSound()
       this.crowd.update(this,vehicle,view.cam,inside)
+      this.landmarks??=new LandmarkSound()
+      this.landmarks.update(this,vehicle,view.cam,inside)
     }
     if(this.echo)updateReflections(this,vehicle,field,inside,hood,mic,set)
-    set(this.cabin.frequency,inside?4190+open*1290+3370*(field.opening||0):hood?10200:mic?10100:6900,.085)
+    this.space?.update(vehicle,profile,cam,mic,view,t,set,field)
+    set(this.cabin.frequency,this.modelled?inside?13500+4000*(field.opening||0):18000:
+      inside?5750+open*1290+3370*(field.opening||0):hood?12300:mic?11100:9600,.085)
+    if(this.boom&&this.modelled)set(this.boom.gain,inside?6.5-4*(field.opening||0):hood?3:2,.1)
     set(this.pipe.frequency,(profile.exhaustHz+590*rev+1470*load+755)*profile.warmth)
     set(this.inlet.frequency,(1240+1810*rev+2540*load)*field.tone*(profile.weber?1.54:competition?1.27:1))
-    if(!damage?.failure&&this.lastGas>.44&&gas<=.44&&rev>.49&&!shift){
+    if(this.voices.pedal)this.voices.pedal.update(vehicle,profile,cam,field)
+    else if(!damage?.failure&&this.lastGas>.44&&gas<=.44&&rev>.49&&!shift){
       const level=(competition?.213:.096)*(.62+.38*rev)*(inside?.77:1)
       this.hit(this.voices.clips.overrun,level,1.02,.04,-.18,this.pipe)
     }
     if(!workshop)drivelineSounds(this,vehicle,inside)
-    if(this.lastGear!==gear){
+    if(!this.voices.pedal&&this.lastGear!==gear){
       const clips=this.voices.clips
-      this.hit(gear<this.lastGear?clips.lever:clips.shift,inside?.41:.184,1,0,.24,this.engineBus)
+      this.hit(gear<this.lastGear?clips.lever:clips.shift,inside?.41:.184,1,0,this.space?0:.24,this.space?.shift??this.engineBus)
       this.hit(this.tyre,inside?.126:.088,1.24,.148,0,this.engineBus)
     }
     if(vehicle.bumpCount>this.lastBump){
@@ -322,24 +437,33 @@ export class Sound {
       for(let i=first;i<vehicle.bumpCount;i++){
         const e=events[i%events.length]
         const pan=(e?.side??vehicle.bumpSide??0)*(inside?.55:.35)*field.across
+        const arch=e?(e.side>0?2:0)+(e.front?0:1):undefined
         const intensity=e?.level??vehicle.bumpLevel??bump
-        const delay=e?Math.max(0,Math.min(.15,e.time-begin)):0
+        const delay=!e?0:this.renderTime!=null?e.time-vehicle.elapsed:Math.max(0,Math.min(.15,e.time-begin))
         if(bay)loadKnock(this,e,open,pan,delay,inside)
         if(e?.joint){
-          this.hit(this.voices.clips.joint,intensity*.44,e.front?1.32:1.04,delay,pan)
-          this.hit(this.clunk,intensity*.241,e.front?1.77:1.56,delay+.011,pan)
+          this.hit(this.voices.clips.joint,intensity*.44,e.front?1.32:1.04,delay,pan,this.roadBus,.053,arch)
+          this.hit(this.clunk,intensity*.241,e.front?1.77:1.56,delay+.011,pan,this.roadBus,.053,arch)
         }else{
-          this.hit(this.tyre,intensity*.86,e?.front?1.04:.88,delay,pan)
-          this.hit(e?.front?this.clunk:this.voices.clips.drop,intensity*.226,1.35,.027+delay,pan)
+          // A tyre can cross a small rut without hitting the bump stop.
+          // Preserve each axle onset and let larger compressions hit deeper.
+          const hard=clamp((intensity-.16)*1.6)
+          const tone=(e?.front?1.05:.89)*(1-.14*hard)
+          this.hit(this.tyre,intensity*(.67+.27*hard),tone,delay,pan,this.roadBus,.081,arch)
+          if(hard>0)this.hit(e?.front?this.clunk:this.voices.clips.drop,intensity*.24*hard,
+            1.16-.16*hard,delay+.041-.023*hard,pan,this.roadBus,.074,arch)
         }
+        this.voices.jounce?.(e,arch,intensity,delay,inside,profile)
       }
     }
     splashSounds(this,vehicle,inside,mic)
     roadSounds(this,vehicle,cam,mic)
+    this.voices.recoil?.update(vehicle,inside,mic)
     if(bay&&damage)hatchContact(this,vehicle,inside)
     // FieldAudio collects all six donors together in Battle. Rally only
     // needs a separate positional return after the first part comes off.
-    const panels=view&&!vehicle.spec?.battle&&damage?.panels
+    const cargo=vehicle.kegs?.loose
+    const panels=view&&!vehicle.spec?.battle&&(damage?.panels||cargo?.length)
     const gap=vehicle.elapsed-this.lastPanelTime
     if(this.panelMix&&(!panels||gap<0||gap>.23)){
       this.panelMix.dispose(t)
@@ -349,6 +473,7 @@ export class Sound {
       this.panelMix??=fieldMix(this)
       this.panelMix.listen(view,mic)
       this.panelMix.panels(vehicle,this.lastPanelTime,inside)
+      if(cargo?.length)this.panelMix.panels(vehicle,this.lastPanelTime,inside,cargo)
       this.panelMix.playPanels(rate,t)
     }
     if(damage)contactSounds(this,vehicle,inside,mic)

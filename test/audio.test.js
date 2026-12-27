@@ -25,8 +25,8 @@ function param(){
     this.value=v
   }}
 }
-function build(){
-  const s=new Sound(),events=[],sources=[]
+function build(options){
+  const s=Object.assign(new Sound(),options),events=[],sources=[]
   const channel=()=>({rate:param(),freq:param(),frequency:param(),gain:param()})
   for(const name of ['engineBus','weatherBus','roadBus','inlet','pipe','bus','cabin'])s[name]=channel()
   Object.assign(s,{ctx,tyre:'thump',clunk:'rattle',hit:(...args)=>events.push(args),
@@ -587,4 +587,16 @@ test('washing in the dry plays one pump then the two softer wetted passes',()=>{
   const brushes=events.filter(e=>e[0]===swish)
   assert.equal(brushes.length,3)
   assert.ok(brushes[0][1]===brushes[1][1]&&brushes[0][1]<brushes[2][1])
+})
+
+test('the recorded engines keep playing when a browser refuses the audio thread',()=>{
+  const {s,sources}=build({modelled:false})
+  const v=new Vehicle(stages[0],cars[0].dynamics)
+  v.recover(300)
+  for(let i=0;i<240;i++){
+    v.advance({...neutralInput(),gas:1})
+    s.update(v,cars[0].sound,i%3)
+  }
+  assert.ok(s.voices.engine.length>4)
+  assert.ok(sources.some(e=>e.dest===s.pipe&&e.ch.gain.value>.01))
 })

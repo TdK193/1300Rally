@@ -24,6 +24,9 @@ export const mount=Object.freeze({
   pitch:.111,yaw:-.018,fov:56.2
 })
 
+// Sit just inboard of the column with a clear view over the top of the rim.
+export const driverEye=Object.freeze({x:-.034,y:.01,z:.117,pitch:.078})
+
 // Offsets from the saloon seat rails. Use the same hard points for the crew,
 // the moving trim shadow map, the road pass and the rear-facing camera.
 const perches={

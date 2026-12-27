@@ -1,5 +1,61 @@
 1300Rally sound effects
 
+ElevenLabs Sound Effects v3 (eleven_text_to_sound_v3)
+
+Generated for 1300Rally through the ElevenLabs MCP and packed as 32 kHz,
+16-bit FLAC, mono except for places.flac. The first 758 selected source
+takes supply 1,358 edits. A further 251 takes supply the engines, events,
+landscapes and landmarks. Cue lengths and complete firing counts are in
+src/rallyCues.js, src/floorCues.js, src/powerCues.js,
+src/tractionCues.js, src/impactsCues.js, src/cabinCues.js,
+src/engineCues.js, src/eventCues.js, src/placeCues.js and
+src/siteCues.js.
+
+engines.flac contains 87 cuts from 53 takes of engines pulling and
+lifting off, with the crank speed traced through each one.
+src/motorReplay.js plays them in step with the simulated crankshaft.
+impulses.flac and continuous.flac contain 487 edits from 148 takes of backfires, crashes, barrier
+strikes, glass, debris, landings, water, gravel, stones, spectators,
+engine starts, a failing engine, loose panels and garage tools, with the
+beds for brakes, for rolling and sliding on each surface, for scraping
+along rails, rock and wood, water in the wheel arches, wind at the
+pillars, gusts through a broken window and a stereo pair of rain on the
+roof.
+Some are layered with takes from the earlier banks.
+places.flac contains the stereo landscapes, the sound of the open garage
+and four thunderclaps, cut from 23 takes. The landscapes also use takes
+from the earlier ambience.
+sites.flac contains 63 edits from 27 takes of the places beside the road:
+church bells, farm dogs, sheep, cattle, a rooster, chainsaws, the cable
+car, oil pumps, drop hammers, furnaces and the crowd at the finish.
+
+motors.flac contains the crank-aligned exhaust, carburettor, valve
+gear, intake air, differential and gearbox recordings. The engine loops
+play when a browser cannot run src/motorReplay.js.
+stage.flac contains rolling surfaces, tyres, loose material, spray,
+wind, starter, cabin hardware and individual impacts.
+weather.flac contains water, rain, wildlife and
+the sustained scrape of a skid plate.
+underbody.flac contains 226 edits from 103 additional takes of flint,
+grit, slate, wet gravel, mud, vegetation, water, steel, rubber and loose
+stones. The mixer moves the sound between the wheel wells and seat rails.
+power.flac contains 207 edits of induction, exhaust,
+gear engagement, bearings and gear teeth under load and on overrun.
+traction.flac contains 360 edits of sliding rubber,
+tread on the road, displaced water, soil, shale, dust and small debris.
+impacts.flac contains 36 edits of the car's shell and beams under load.
+The floor resonance uses the impact recordings filtered through low
+resonances and shaped to decay inside the car.
+cabin.flac contains 82 edits from 30 takes of seat runners, webbing,
+buckles, door hardware, side glass, dash trim, vents and shell flex.
+
+The edits use measured firing intervals, filtering,
+level matching, short attack edits and overlapping loop joins. Long
+engine takes retain the variations between firing strokes. The
+game places these sounds around the listener and adds reflections.
+
+OpenAI Sound
+
 Created with OpenAI Sound and edited for 1300Rally. The 100 cues in
 garage.wav come from 38 generated effects. A take of loose sheet metal
 supplies five separate impacts. Dirt landings also use gravel from the
@@ -16,7 +72,7 @@ sampled from the real vehicles or the named locations.
 
 The engine loops were retimed around measured firing intervals in the
 generated material. The stereo rain pair retains a shared time base.
-Each loop and one-shot is packed as local mono 16-bit 24 kHz PCM.
+The original bank is packed as local mono 16-bit 24 kHz PCM.
 The cue offsets and firing counts are in src/soundBank.js.
 
 There is no music or spoken navigation in the game.

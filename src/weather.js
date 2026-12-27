@@ -3,6 +3,7 @@ import {random,noise} from './noise.js'
 import {clamp} from './stages.js'
 import {TreadWake,wakeRate} from './treadWake.js'
 import {SideWave} from './sideWave.js'
+import {Fumes} from './fumes.js'
 
 // The wakes use low-frequency rolling mist mixed with much smaller flecks.
 // Both are born at a wheel and left in world space as the car changes heading.
@@ -46,6 +47,7 @@ export class Spray {
       dust:{value:new T.Color(climate.loess?0xeed6aa:0xb69b77)},water:{value:new T.Color(0x98a3a6)}
     }
     this.wave=new SideWave(this.uniforms)
+    this.fumes=new Fumes(scene,this.map,climate)
     const mat=new T.ShaderMaterial({
       transparent:true,depthWrite:false,uniforms:this.uniforms,
       vertexShader:`
@@ -128,6 +130,7 @@ export class Spray {
     this.rand=random(42033)
     this.flecks.clear()
     this.wave.mesh.visible=false
+    this.fumes.clear()
     for(const i of this.items)i.age=2
     this.pos.array.fill(0);this.pos.needsUpdate=true
     this.variation.array.fill(0);this.variation.needsUpdate=true
@@ -249,14 +252,15 @@ export class Spray {
     this.variation.needsUpdate=this.pos.needsUpdate=this.plane.needsUpdate=true
   }
   draw(renderer,camera,depth){
-    if(!this.flecks.mesh.visible&&!this.wave.mesh.visible&&!(this.mesh.visible&&this.active))return
+    if(!this.flecks.mesh.visible&&!this.wave.mesh.visible&&!this.fumes.mesh.visible&&!(this.mesh.visible&&this.active))return
     if(!this.uniforms.manualDepth.value)return
-    this.uniforms.resolved.value=depth
+    this.uniforms.resolved.value=this.fumes.uniforms.resolved.value=depth
     renderer.render(this.flecks.layer,camera)
   }
   dispose(){
     this.flecks.dispose()
     this.wave.dispose()
+    this.fumes.dispose()
     this.mesh.removeFromParent()
     this.map.dispose()
     this.mesh.geometry.dispose()

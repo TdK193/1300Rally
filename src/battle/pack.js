@@ -4,6 +4,7 @@ import {Vector3} from 'three'
 import {placeCar} from '../photography.js'
 import {clamp} from '../stages.js'
 import {shadowPose,shadowShape} from '../world/vehicleShadows.js'
+import {Tailpipe} from '../tailpipe.js'
 
 // The selected car always uses the same full-detail exterior and cabin as
 // the garage. One compact mesh set per *other* entrant survives rematches.
@@ -12,6 +13,7 @@ export class Pack{
     this.shade=new Vector3()
     this.models=new Map()
     this.rivals=[]
+    this.tailpipes=Array.from({length:5},()=>new Tailpipe())
   }
   async prepare(race){
     // On wet asphalt the driver also needs a compact body for the puddle
@@ -78,12 +80,28 @@ export class Pack{
           lamps.rivalInset.value[i],lamps.rivalSetback.value[i])
         lamps.rivalGlow.value[i].set(v.lights?1:0,v.brake>.05?1:v.lights?.12:0,1).multiplyScalar(1-out)
         state.exitFade=out
+        state.pipe=this.tailpipe(i,e)
         const shade=view.world.lightAt?.(root.position,this.shade,view.quality!=='low')
         model.setFinish?.(null,v.climate.wetness,.21+.86*state.film.rear,v.lights,state.cover,view.world.shadowCentre,shade)
         model.update(state,false,metres)
       }
       model.loose?.update(v,view.world.ground)
     }
+  }
+  // Replays can hand a drawing slot to another entrant between frames.
+  tailpipe(i,e){
+    const pipe=this.tailpipes[i]
+    if(pipe.seat!==e.index){pipe.clear();pipe.seat=e.index}
+    return pipe.step(e.vehicle,e.car.sound)
+  }
+  // Every rival still on the road, for the smoke and flames.
+  pipes(){
+    const list=[]
+    for(let i=0;i<this.rivals.length;i++){
+      const {root,outlet}=this.rivals[i],e=this.race.entries[i+1]
+      if(root.visible&&e.outAt===null)list.push({root,outlet,pipe:this.tailpipes[i],vehicle:e.vehicle})
+    }
+    return list
   }
   // The actual car still casts its own shadow. Only the small road
   // reflection uses the lighter model, with the same suspension and damage.
@@ -93,6 +111,7 @@ export class Pack{
     root.visible=car.visible&&show
     if(root.visible){
       const v=this.race.player.vehicle,state=v.view
+      state.pipe=this.view.tailpipe?.pose
       root.position.copy(car.position)
       root.quaternion.copy(car.quaternion)
       this.wetCar.setFinish(null,v.climate.wetness,.21+.86*state.film.rear,v.lights,state.cover,this.view.world.shadowCentre,this.view.bodyShade)

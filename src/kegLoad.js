@@ -8,7 +8,7 @@ import {moveLooseParts} from './droppedPanel.js'
 import {clamp} from './stages.js'
 
 export function kegLoad(){
-  return {hit:0,bump:0,road:0,torn:0,released:0,loose:[],
+  return {hit:0,bump:0,road:0,torn:0,released:0,loose:[],impact:0,
     slide:kegSlots.map(()=>0),speed:kegSlots.map(()=>0)}
 }
 
@@ -76,20 +76,22 @@ function release(v,i,force,nx=0,nz=0){
   k.speed[i]=0
 }
 
-function jolt(v,force,side,front,nx=0,nz=0){
-  if(force<3.6)return
+function jolt(v,force,side,front,nx=0,nz=0,crash=false){
+  if(force<2.4)return
   const k=v.kegs
   for(const [i,p] of kegSlots.entries()){
     if(k.released&(1<<i))continue
     const farSide=side*p.side<0
-    const shock=force*(farSide?.76:1)
+    const shock=force*(farSide?(p.roof?.66:.8):1)
     if(p.roof){
-      const limit=7.15+(p.rear===front?1.8:0)+(p.side>0?.37:0)
+      // Lateral hits load the straps against the rail. A vertical
+      // wheel strike must also lift the keg out of its cradle.
+      const limit=(crash?4.1:5.7)+(p.rear===front?1.12:0)+(p.side>0?.24:0)
       if(shock>limit)release(v,i,shock,nx,nz)
     }else if(v.condition.missing&parts.boot){
       // A sprung latch, a garage inspection or broken glass alone
       // cannot pass a drum. The inner row has farther to slide.
-      if(shock>(p.rear?3.6:7.6))k.speed[i]=Math.max(k.speed[i],Math.min(5.8,1.65+.26*shock)*(p.rear?1:.86))
+      if(shock>(p.rear?2.4:6.1))k.speed[i]=Math.max(k.speed[i],Math.min(5.8,1.65+.26*shock)*(p.rear?1:.86))
     }
   }
 }
@@ -99,7 +101,7 @@ export function recoverLoad(v){
   // Complete an in-progress spill at the old location, never at the
   // recovery point. Newly sampled wheel events start numbering at one.
   for(const [i,speed] of k.speed.entries())if(speed)release(v,i,speed)
-  k.bump=k.road=0
+  k.bump=k.road=k.impact=0
   k.hit=v.condition.serial
 }
 
@@ -109,9 +111,18 @@ export function moveKegs(v,dt){
   // by another keg or by driving back to the crash site.
   if(k.loose.length)moveLooseParts(v,dt,k.loose)
   if(k.loose.length===kegSlots.length)return
+  // A glancing impact can hit the front corner, then the rear quarter
+  // a fraction of a second later. The load is still moving on its straps.
+  k.impact*=Math.exp(-dt/.34)
   for(const e of v.condition.events)if(e.id>k.hit){
     k.hit=e.id
-    jolt(v,e.delta,Math.sign(e.x),e.z<0,e.nx,e.nz)
+    if(e.delta<.9)continue
+    // Include the speed at the contact patch, capped by the impulse
+    // the car actually absorbed. A brush with a sign barely slows it.
+    const blow=e.delta+.38*clamp(e.closing-e.delta,0,2.1*e.delta)
+    const force=blow+k.impact
+    k.impact=Math.min(3.2,force*.68)
+    jolt(v,force,Math.sign(e.x),e.z<0,e.nx,e.nz,true)
   }
   // Read each tyre's real pothole contact once, not the decaying
   // camera bump. Bridge joints and ordinary rough running stay below
@@ -126,7 +137,7 @@ export function moveKegs(v,dt){
   const {events,count}=v.roadContacts
   for(let n=Math.max(0,events.length-(count-k.road));n<events.length;n++){
     const e=events[n]
-    if(e.kind==='landing')jolt(v,10*e.force,e.side,e.front)
+    if(e.kind==='landing')jolt(v,Math.min(11*e.force,5*e.force+2.55),e.side,e.front)
   }
   k.road=count
   for(const [i,p] of kegSlots.entries()){

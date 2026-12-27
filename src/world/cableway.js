@@ -2,6 +2,9 @@ import * as T from 'three'
 import {Details,canvas,mix} from './core.js'
 import {reflectionLayer} from './probe.js'
 
+// Where each of the two cars hangs along the line.
+export const carAt=(sign,time)=>140+sign*404*Math.sin(.0092*time-.066)
+
 // A reversible aerial tramway above the Bâlea valley. The inspector and
 // the moving cars both use the same suspended path as the visible cables.
 export function tramway(ground){
@@ -191,9 +194,8 @@ export function makeCableway(w){
   let time=0
   w.move=(dt,clock)=>{
     time=clock??time+dt
-    const travel=404*Math.sin(.0092*time-.066)
-    carA(140+travel,time)
-    carB(140-travel,time)
+    carA(carAt(1,time),time)
+    carB(carAt(-1,time),time)
   }
   w.move(0)
 }

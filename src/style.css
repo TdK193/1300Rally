@@ -125,9 +125,11 @@ header{margin-bottom:4vh}
    window. The arrow buttons used to force every row to the desktop size. */
 .settingsPage .brand{font-size:min(1.07rem,2.35vh)}
 .pane.settingsPage header{margin-bottom:2vh}
-.settingsPage .setting{padding:0;min-height:min(3em,5vh);font-size:clamp(12px,min(1.15em,2.48vh),24px)}
-.settingsPage .setting button{height:min(1.75em,4.7vh)}
-.setting[data-setting=volume]{border-top:2px solid #fff4}
+.settingsPage .setting{padding:0;min-height:min(3em,4.24vh);font-size:clamp(12px,min(1.15em,2.48vh),24px)}
+.settingsPage .setting button{height:min(1.75em,4.02vh)}
+.setting[data-setting=output]{border-top:2px solid #fff4}
+.settingsPage .setting b{width:9em}
+@media(max-width:800px){.pane.settingsPage{width:min(90vw,540px)}}
 .guide{max-width:860px}
 .guide header{margin-bottom:2vh}
 .guide table{width:100%;border-collapse:collapse;text-align:left}

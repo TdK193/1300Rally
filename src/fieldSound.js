@@ -15,10 +15,10 @@ function metal(c,bit,index){
 
 function playKnock(mix,{b,k,level,pan,delay},rate,t){
   const c=mix.sound.voices.clips
-  const pitch=clamp((12/b.mass)**.21,.85,1.31)*(1+.058*Math.sin(k.at*87+b.bit))
+  const pitch=clamp((12/b.mass)**.21,.85,1.31)*(1+.058*Math.sin(k.at*87+(b.bit??b.slot)))
   const layer=(clip,factor,tune,lag=0)=>mix.hit(clip,level*factor,pitch*tune,delay+lag,pan,rate,t)
   const index=k.index??0
-  const edge=metal(c,b.bit,index)
+  const edge=b.cargo?c.ring:metal(c,b.bit,index)
   switch(k.material){
     case 'steel':
       layer(edge,.48,1.01)
@@ -63,8 +63,9 @@ export function fieldMix(sound){
     }
     return src
   }
+  const engines=[]
   return {
-    sound,bus,source,
+    sound,bus,source,engines,
     listen(view,mic){
       this.ear=mic?view.cam.position:view.ext.root.position
       this.height=this.ear.y+(mic?0:.786)
@@ -80,12 +81,12 @@ export function fieldMix(sound){
     // Physics records world-space contact points even if the donor has
     // driven on or retired. Pick the strongest audible impact across the
     // whole field, leaving room for the original shunt and engine.
-    panels(v,previous,inside){
-      const {elapsed,condition:c}=v
-      if(!c.panels||!(elapsed>previous)||elapsed-previous>.23)return
+    panels(v,previous,inside,bodies=v.condition.panels){
+      const {elapsed}=v
+      if(!bodies||!(elapsed>previous)||elapsed-previous>.23)return
       // Each panel retains its last four hits. Once the part is still,
       // only the newest timestamp needs checking.
-      for(const b of c.panels)for(let i=(b.knocks?.length??0)-1;i>=0;i--){
+      for(const b of bodies)for(let i=(b.knocks?.length??0)-1;i>=0;i--){
         const k=b.knocks[i]
         if(k.at<=previous+1e-8||k.at-last<.082)break
         if(k.at>elapsed+1e-8)continue
@@ -115,7 +116,8 @@ export function fieldMix(sound){
     hit(buffer,level,pitch,delay,pan,rate,t){
       level*=sound.settings?.roadVolume??1
       if(!buffer||sound.muted||!sound.level||level<=0)return
-      const start=Math.max(0,t+delay/rate),src=source(buffer,start),g=ctx.createGain()
+      const take=sound.sampler?.replace(buffer,Math.round(1009*pan+3571*pitch+t*120))??buffer
+      const start=Math.max(0,t+delay/rate),src=source(take,start),g=ctx.createGain()
       src.playbackRate.value=pitch*rate
       g.gain.value=level
       src.connect(g)
@@ -128,6 +130,7 @@ export function fieldMix(sound){
     },
     dispose(t=now(sound)){
       closed=true
+      for(const motor of engines)motor.retire(t)
       if(!sources.size)bus.disconnect()
       // Offline rendering hasn't started yet. Disconnecting here would
       // silence the *entire* clip, including frames before the cut.

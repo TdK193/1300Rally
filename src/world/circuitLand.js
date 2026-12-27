@@ -3,7 +3,7 @@ import {clamp,mix,smooth} from './core.js'
 // Each pad has a centre in plan, dimensions at the footing, eave height
 // and bearing. The terrain, tree clearances and building meshes all refer
 // to this list. These are fictional courses, not surveyed factory plans.
-const foundry=[
+export const foundry=[
   ['hall',-31,35,34,73,9],['hall',-31,-40,34,62,7.6],
   ['office',-25,-88,16,19,24],['stack',-49,-93,9,9,49],
   ['hall',31,-24,31,96,7.8],['hall',39,65,41,46,11],
@@ -19,7 +19,7 @@ const foundry=[
   ['shed',-39,131,39,23,5.8,-.25],['tank',95,163,14,14,7.6],
   ['tank',68,157,12,12,8.3]
 ]
-const oilfield=[
+export const oilfield=[
   ['pump',-19,-20,11,5,5,.36],['pump',23,-49,11,5,5,-.35],
   ['rig',28,-89,11,11,42],['tank',14,-107,13,13,7.5],
   ['tank',30,-112,11,11,6.5],['shed',-41,-76,22,13,4.7,-.34],

@@ -1,17 +1,15 @@
 import {clamp} from './stages.js'
+import {hash as scatter} from './variation.js'
+import {FloorDebris,debrisMaterial} from './floorDebris.js'
 
 // The solver owns the contact times. The mixer can miss a frame, switch
 // microphones or go back to a checkpoint without throwing different stones.
 const sat=x=>clamp(x,0,1)
-function scatter(seed){
-  let x=Math.imul(seed^(seed>>>16),0x7feb352d)
-  x=Math.imul(x^(x>>>15),0x846ca68b)
-  return ((x^(x>>>16))>>>0)/4294967296
-}
 
 export class RoadContacts{
   constructor(){
     this.events=[]
+    this.floor=new FloorDebris()
     this.count=0
     this.archAt=[-1,-1]
     this.waterAt=[-1,-1]
@@ -23,15 +21,16 @@ export class RoadContacts{
   }
   fork(){
     const log=Object.assign(Object.create(RoadContacts.prototype),this)
+    log.floor=this.floor.fork()
     for(const k of ['events','archAt','waterAt','brushAt','touch','air'])log[k]=this[k].slice()
     return log
   }
-  add(at,kind,side,front,force){
+  add(at,kind,side,front,force,material){
     const id=++this.count
     const seed=scatter(Math.round(at*120)*3571+id*197+Math.round(side*53))
     if(this.events.length===16)this.events.shift()
     // Tape checkpoints share completed contacts but never their list.
-    this.events.push(Object.freeze({at,kind,side,front,force:sat(force),seed}))
+    this.events.push(Object.freeze({at,kind,side,front,force:sat(force),seed,material}))
   }
   // One arrival for each axle. A short gap in tyre load over a road
   // joint is already audible via the suspension and isn't a jump.
@@ -67,7 +66,7 @@ export class RoadContacts{
     if(t.wave>0&&(!head||at-t.waveAt>=.033)){
       if(t.wave>.077&&at-this.waterAt[k]>.185){
         const force=.13+.81*t.wave
-        this.add(at,'water',t.side,t.front,force)
+        this.add(at,'water',t.side,t.front,force,debrisMaterial(t,'water'))
         v.film.deposits.strike(i,'water',force)
         this.waterAt[k]=at
       }
@@ -95,7 +94,8 @@ export class RoadContacts{
     const mud=damp>.17&&(entering||seed<damp*.91)
     const force=(.23+.72*sat((drive-2)/24)+.19*sat(slip/9))*(.58+.42*load)*(.65+.35*dirt)
     const hit=force*(entering?1.27:.66+.5*seed)
-    this.add(at,mud?'mud':'stone',t.side,t.front,hit)
+    const kind=mud?'mud':'stone'
+    this.add(at,kind,t.side,t.front,hit,debrisMaterial(t,kind))
     v.film.deposits.strike(i,mud?'mud':'stone',hit)
     t.gritGap=7.6+55*scatter((seed*16384)|0)
     t.gritRun=0
@@ -105,6 +105,7 @@ export class RoadContacts{
     this.land(v,0,dt)
     this.land(v,1,dt)
     for(let i=0;i<4;i++)this.wheel(v,v.tyres[i],i,dt)
+    this.floor.step(v,this.events)
   }
   // Battle only. Incoming debris belongs to the following windscreen,
   // even when that car's own tyres are perfectly clean.

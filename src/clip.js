@@ -61,7 +61,8 @@ export async function clipAudio(settings,plan){
   const volume=settings.muted?0:settings.volume
   sound.set(!volume,volume,settings)
   await sound.prepare()
-  sound.unlock(ctx)
+  await sound.unlock(ctx)
+  const ready=performance.now()+1500
   let field
   return {
     add(i,{v,view,mode,mic,fieldView},profile){
@@ -79,6 +80,11 @@ export async function clipAudio(settings,plan){
       level.setValueAtTime(volume,Math.max(0,plan.duration-.087))
       // Leave space for the codec's end padding even on a short recording.
       level.linearRampToValueAtTime(0,plan.duration-.012)
+      // Chromium can lock up for good if an offline render starts while its
+      // ear measurements are still loading. Drawing the frames is normally
+      // slower than that, but a very short clip must wait.
+      const early=ready-performance.now()
+      if(early>0&&settings.output!=='Stereo')await new Promise(done=>setTimeout(done,early))
       return ctx.startRendering()
     }
   }

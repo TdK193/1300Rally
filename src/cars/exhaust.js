@@ -1,4 +1,4 @@
-import {Group,Vector3} from 'three'
+import {Group,Object3D,Vector3} from 'three'
 import {exhaustLayout,sportPoint} from '../exhaustDamage.js'
 import {foundry,alloy,iron,bright,baked,casting,galvanised,cavity} from './dacia1300/machining.js'
 
@@ -129,13 +129,20 @@ export function fitExhaust(shell,entry,{m,lightBatch,floor}={}){
   pivot.name='Exhaust flex joint'
   pivot.position.set(...form.hinge)
   part.position.copy(pivot.position).negate()
-  pivot.add(part)
+  // Gas and flame start here, wherever dents, springs and shake put it.
+  const mouth=new Object3D()
+  mouth.name='Tailpipe mouth'
+  mouth.position.set(...form.tip).sub(pivot.position)
+  pivot.add(part,mouth)
   shell.add(pivot)
   const connect=floor&&coupling(shell,floor,form)
-  return view=>{
+  function update(view){
     connect?.()
     const tail=view?.condition?.tail
     const drop=tail?.angle||0
-    pivot.rotation.set(form.transverse?0:drop,tail?.pan||0,form.transverse?drop:0,'YXZ')
+    const down=drop+(view?.pipe?.lift||0),across=(tail?.pan||0)+(view?.pipe?.swing||0)
+    pivot.rotation.set(form.transverse?0:down,across,form.transverse?down:0,'YXZ')
   }
+  update.outlet={mouth,radius:form.radius}
+  return update
 }

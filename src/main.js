@@ -34,6 +34,7 @@ import {classify,recordKey,timesKey,lineKey,packLine,unpackLine} from './timing.
 import {FinishPhoto} from './finish.js'
 import {ReplaySession,replayScreen,replayFooter} from './replayMenu.js'
 import {Sound} from './audio.js'
+import {outputs} from './acoustics.js'
 import * as menus from './menus.js'
 import {icon} from './icons.js'
 import {washHint,showHUD,drawHUD,feedback} from './hud.js'
@@ -53,6 +54,9 @@ const get=k=>{
 }
 const settings={quality:'auto',transmission:'automatic',sensitivity:1,vibration:.65,shake:.5,blur:1,comparison:'delta',films:'both',
   dynamic:false,volume:.7,engineVolume:1,roadVolume:1,roadDetail:1,weatherVolume:1,muted:false,...get('settings')}
+if(!outputs.includes(settings.output))settings.output='Headphones Pro'
+// Respect an existing preference for softer (or muted) surface impacts.
+settings.underbodyVolume??=settings.roadDetail
 const lightMode=new URLSearchParams(location.search).get('light')==='1'
 let detailOverride=lightMode?'low':null
 const sessionSettings=()=>detailOverride?{...settings,quality:detailOverride}:settings
@@ -121,6 +125,7 @@ function page(kind,html='',which=0){
   }
   screen=kind
   titleReady=false
+  if(kind!=='garage')audio.room(false)
   const play=kind==='race'||kind==='count', film=kind==='film'
   const overlay=kind==='pause'||kind==='results'||(kind==='settings'&&previous==='pause')||
       (kind==='controls'&&(returnTo==='pause'||returnTo==='settings'&&previous==='pause'))
@@ -223,6 +228,9 @@ async function load(garage=false){
 function resetStage(showFilm=false){
   if(battle)return startBattle(showFilm)
   vehicle=new Vehicle(stages[stageIndex],car.dynamics,view.climate,view.world.course,car.livery)
+  // Only the take order varies per start. The tape copies this number
+  // with the vehicle, independently of tyre and chassis simulation.
+  vehicle.soundSeed=Math.floor(Math.random()*2147483648)
   enterLeg(vehicle,carry)
   tape=new RallyTape()
   view.spray.clear()
@@ -278,6 +286,7 @@ function startBattle(showFilm){
   }
   if(screen==='battle'||screen==='loading'||screen==='podium')mode=2
   vehicle=battle.start()
+  vehicle.soundSeed=Math.floor(Math.random()*2147483648)
   stepBank=0;countdown=3;cueEnd=0
   $('hud').classList.remove('quiet')
   showHUD(vehicle,0)
@@ -887,6 +896,7 @@ function renderFrame(now){
   }
   else if(screen==='results')finishPhoto.draw()
   else if(screen==='garage'){
+    audio.room(true,view.cam)
     if(view.fixed===6||view.fixed===7){
       if(bench?.car.id!==car.id)bench=new Workshop(car)
       const input=controls.read()

@@ -1,3 +1,4 @@
+import {outputs} from './acoustics.js'
 import {controlRows} from './stageGuide.js'
 import {inspection} from './service.js'
 import {serviceTime} from './damage.js'
@@ -95,7 +96,7 @@ export function creditsScreen(){
         <p>Poly Haven provided the CC0 environment maps, texture scans and rock models.</p>
       </article>
       <article><h3>Sound</h3>
-        <p>Effects created with OpenAI Sound and edited for 1300Rally. The engines are interpretations of the period cars.</p>
+        <p>Effects created with ElevenLabs Sound Effects v3 and OpenAI Sound, then edited for 1300Rally. The engine notes follow the crankshaft through recorded rev sweeps, as interpretations of the period cars.</p>
         <p>Engine speed, wheel contact and the weather control the mix. Pace notes are visual only.</p>
       </article>
       <article><h3>Technology</h3>
@@ -233,10 +234,12 @@ export const settingsRows=[
   ['blur','Motion blur · Auto / High',[0,.5,1]],
   ['comparison','Best run · B',['off','delta','ghost']],
   ['films','Stage movies',['both','finish','off']],
+  ['output','Audio output',outputs],
   ['volume','Master volume',levels],
   ['engineVolume','Engine & gearbox',levels],
   ['roadVolume','Tyres & suspension',levels],
   ['roadDetail','Surface detail',[0,.25,.5,.75,1,1.25,1.5]],
+  ['underbodyVolume','Underbody debris',[0,.25,.5,.75,1,1.25,1.5]],
   ['weatherVolume','Weather & ambience',levels]
 ]
 export function settingsScreen(settings){

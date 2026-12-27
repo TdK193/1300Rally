@@ -4,7 +4,7 @@ import {clamp,point,mix,smooth,noise} from './core.js'
 // rotation off the road and distance along the verge to the gate. A missing
 // gate denotes an outbuilding, reached from a neighbouring courtyard.
 // The parish, two farm clearings and upper hamlets have distinct footprints.
-const lots=[
+export const lots=[
   [61,-24,'gallery',-13,5], [77,-32,'loft',-66],
   [89,17,'dairy',17,-6], [84,34,'stable',-61],
   [127,26,'lime',-21,6], [111,37,'loft',12],

@@ -12,7 +12,7 @@ import {parts} from '../src/battle/breakage.js'
 import {battleTracks} from '../src/battle/tracks.js'
 import {battleCars} from '../src/battle/cars.js'
 import {BattleRace} from '../src/battle/race.js'
-import {FieldAudio} from '../src/battle/sound.js'
+import {FieldAudio,packLevel} from '../src/battle/sound.js'
 
 const near=(a,b)=>assert.ok(Math.abs(a-b)<1e-8,a+' vs '+b)
 const frequency=30*cues.advance[2]*24000/cues.advance[1]
@@ -449,4 +449,36 @@ test('the loudest rival crossing wins the frame and follows the field clock, aim
   field.update(sound,view,true,.5)
   assert.equal(find('bowWave').length,2)
   assert.ok(wave.stopAt!==undefined)
+})
+
+test('a rival thrown sideways scrubs on tarmac and ploughs stones on gravel',()=>{
+  const {sound,field,view,race,sources}=studio()
+  const take=name=>[{buffer:{name,duration:4}}]
+  sound.takes={sideRub:take('sideRub'),rockSlide:take('rockSlide')}
+  sound.settings={}
+  const level=name=>Math.max(0,...sources.filter(s=>s.buffer?.name===name).map(s=>s.next.gain.value))
+  const set=(scrub,gravel)=>{for(const {vehicle} of race.entries)Object.assign(vehicle,{scrub,gravel})}
+  set(0,0);field.update(sound,view,false)
+  assert.equal(level('sideRub'),0)
+  set(.9,0);field.update(sound,view,false)
+  const dry=level('sideRub')
+  assert.ok(dry>0)
+  assert.equal(level('rockSlide'),0)
+  set(.9,1);field.update(sound,view,false)
+  assert.ok(level('sideRub')<dry*.2)
+  assert.ok(level('rockSlide')>dry)
+  set(0,1);field.update(sound,view,false)
+  assert.equal(level('rockSlide'),0)
+})
+
+test('a pack of rivals shares its level and one car alongside keeps its own',()=>{
+  assert.equal(packLevel(0),1)
+  assert.equal(packLevel(.4),1)
+  let last=0
+  for(let power=.1;power<5;power+=.1){
+    const total=Math.sqrt(power)*packLevel(power)
+    assert.ok(total>=last,'more cars never sound quieter')
+    last=total
+  }
+  assert.ok(last<Math.sqrt(.42)*1.35)
 })
