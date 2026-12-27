@@ -33,6 +33,7 @@ export class BattleSession{
     this.startMsg=null
     this.onRefresh=null
     this.onStartRace=null
+    this.netError=null
   }
   setup(){
     this.hud.clear()
@@ -52,7 +53,7 @@ export class BattleSession{
     this.options=next
     if(this.net){
       if(next.car!==car)this.net.send({t:'pick',car:next.car.id})
-      if(this.net.seat===0)this.net.send({t:'opts',track:next.track.id,difficulty:next.difficulty,dynamic:next.dynamic})
+      if(this.net.host===this.net.seat)this.net.send({t:'opts',track:next.track.id,difficulty:next.difficulty,dynamic:next.dynamic})
     }
     return true
   }
@@ -108,12 +109,14 @@ export class BattleSession{
     const seats=this.net?.roster??Array(6).fill(null)
     const seat=this.net?.seat
     const chips=seats.map((p,i)=>`<span class="netSeat${i===seat?' self':''}">${p?esc(p.name):'Open'}</span>`).join('')
-    const note=online?`<p class="netNote">${seat===0?'You are the host. Pick the circuit, press <kbd>Enter</kbd> and everyone races this grid.':seat==null?'Joined. Waiting for a free seat…':`Seat ${seat+1} ready. Waiting for the host to start.`}</p>`
+    const isHost=this.net?.host!=null&&this.net.host===this.net.seat
+    const note=online?`<p class="netNote">${isHost?'You are the host. Pick the circuit, press <kbd>Enter</kbd> and everyone races this grid.':seat==null?'Joined. Waiting for a free seat…':`Seat ${seat+1} ready. Waiting for the host to start.`}</p>`
       :'<p class="netNote">Join the same room code on two machines: the host picks circuit and cars, Enter starts the race for everyone.</p>'
     return `<div class="netPanel">
       <label class="netRoom">Room<input id="netRoom" value="${esc(this.netRoom)}" maxlength="12" spellcheck="false"></label>
       <button class="netJoin" data-act="netjoin">${online?'Leave room':'Join room'}</button>
       <div class="netRoster">${chips}</div>
+      ${this.netError?`<p class="netError">${esc(this.netError)}</p>`:''}
       ${note}
     </div>`
   }
@@ -122,11 +125,13 @@ export class BattleSession{
       this.net.leave()
       this.net=null
       this.startMsg=null
+      this.netError=null
       this.onRefresh?.()
       return true
     }
     const room=(document.getElementById('netRoom')?.value||'RALLY').trim().toUpperCase()||'RALLY'
     this.netRoom=room
+    this.netError=null
     this.net=new Online(this)
     this.net.connect(room)
     this.onRefresh?.()
@@ -142,7 +147,6 @@ export class BattleSession{
     const cars=m.seats.map((p,i)=>p?(battleCars.find(c=>c.id===p.car)??battleCars[i]).id:battleCars[i].id)
     this.startMsg={cars,seed:this.startMsg?.seed??Math.floor(Math.random()*4294967296),
       track:this.options.track.id,difficulty:this.options.difficulty,dynamic:this.options.dynamic}
-    if(m.localSeat===0)this.net.send({t:'opts',track:this.options.track.id,difficulty:this.options.difficulty,dynamic:this.options.dynamic})
     this.onRefresh?.()
     this.preview().catch(()=>{})
   }
@@ -154,9 +158,19 @@ export class BattleSession{
   }
   launchOnline(){
     if(!this.net?.ws)return
-    const cars=this.startMsg?.cars??this.net.roster?.map((p,i)=>p?p.car:battleCars[i].id)
-    if(!cars)return
+    if(this.net.host!==this.net.seat)return
+    if(!this.net.rosterStable())return
+    const seats=this.net.roster??[]
+    if(seats.filter(p=>p).length<2)return
+    const cars=seats.map((p,i)=>p?(battleCars.find(c=>c.id===p.car)??battleCars[i]).id:battleCars[i].id)
+    if(!Array.isArray(cars)||cars.length!==6)return
     this.net.send({t:'start',cars,seed:Math.floor(Math.random()*4294967296)})
+  }
+  netRoomFull(code){
+    this.net=null
+    this.startMsg=null
+    this.netError=`Room "${code}" is full. Pick another code or wait for a seat to open.`
+    this.onRefresh?.()
   }
   advance(race,input,settings){
     if(this.net&&this.net.roster)
