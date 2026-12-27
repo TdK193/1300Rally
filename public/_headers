@@ -1,4 +1,10 @@
-# Vite includes a content hash in every filename under assets/.
-# Let browsers revalidate maps, audio and other files with stable names.
+# Revalidate the page and its stable game entry on every visit.
+/
+  Cache-Control: no-cache, must-revalidate
+/index.html
+  Cache-Control: no-cache, must-revalidate
+/rally.js
+  Cache-Control: no-cache, must-revalidate
+# A missing asset must never become a year-long browser cache entry.
 /assets/*
-  Cache-Control: public, max-age=31536000, immutable
+  Cache-Control: no-cache, must-revalidate
