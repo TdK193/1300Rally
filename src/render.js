@@ -32,7 +32,7 @@ import { rearStudy,frameSubject,placeCar } from './photography.js'
 import { Still } from './still.js'
 import { RallyDirector } from './director.js'
 import { replayReader,ticksPerSecond } from './replay.js'
-import { FrameBudget } from './graphics.js'
+import { FrameBudget,outputSize } from './graphics.js'
 import { Ghost,ghostLayer } from './ghost.js'
 import {RoadsideProbe,reflectionLayer} from './world/probe.js'
 import {shadeLoose} from './world/vehicleShadows.js'
@@ -145,9 +145,10 @@ function backdrop(){
 }
 
 export class RallyRenderer {
-  constructor(canvas,light=false){
+  constructor(canvas,light=false,preset='auto',resolution='auto'){
     const context=graphicsContext(canvas,light)
     const r=this.r=new T.WebGLRenderer({canvas,context,alpha:true})
+    this.maxSide=Math.min(8192,r.capabilities.maxTextureSize,context.getParameter(context.MAX_RENDERBUFFER_SIZE))
     this.light=light
     r.autoClear=false;r.toneMapping=T.ACESFilmicToneMapping;r.toneMappingExposure=1.05
     r.shadowMap.enabled=true;r.shadowMap.type=T.PCFSoftShadowMap
@@ -189,17 +190,19 @@ export class RallyRenderer {
     canvas.addEventListener('wheel',e=>{
       if(this.garage){e.preventDefault();this.zoom=clamp(this.zoom+e.deltaY*.00082,this.fixed>=6?.38:.74,1.37)}
     },{passive:false})
-    this.resize()
+    this.resize(preset,null,resolution)
   }
-  resize(preset=this.preset||'high',frame=null){
+  resize(preset=this.preset,frame=null,resolution=this.resolution){
     this.preset=preset
+    this.resolution=resolution
     this.budget.reset()
     const quality=preset==='auto'?'high':preset
     const width=frame?.width??innerWidth,height=frame?.height??innerHeight
     this.quality=quality;this.aspect=Math.max(1,width)/Math.max(1,height)
-    const maxPixels=quality==='high'?2650000:quality==='medium'?1550000:840000
-    this.r.setPixelRatio(frame?1:Math.min(window.devicePixelRatio,Math.sqrt(maxPixels/(width*height)),1.6))
-    this.r.setSize(Math.max(1,width),Math.max(1,height),false)
+    // Clip export supplies exact dimensions and restores this.resolution
+    // when it returns to the replay. Never apply the device scale twice.
+    const size=frame??outputSize(width,height,window.devicePixelRatio,quality,resolution,this.maxSide)
+    this.r.setSize(size.width,size.height,false)
     this.cam.aspect=this.aspect;this.cam.updateProjectionMatrix()
     this.title.dirty=true
     this.cockpit?.resize(this.aspect)

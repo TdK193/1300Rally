@@ -1,3 +1,43 @@
+// The CSS viewport and HUD stay at window size. Only the 3D drawing
+// buffer changes. Fixed presets use the short edge to keep the camera's
+// aspect ratio on ultrawide displays and in portrait windows.
+export const resolutions=['auto','540p','720p','900p','1080p','1440p','2160p','native']
+export function outputSize(width,height,dpr,quality,resolution,maxSide=8192){
+  width=Math.max(1,width)
+  height=Math.max(1,height)
+  const pixels=width*height
+  const density=Number.isFinite(dpr)&&dpr>0?dpr:1
+  const automatic=!resolutions.includes(resolution)||resolution==='auto'
+  const budget=quality==='low'?840000:quality==='medium'?1550000:2650000
+  const requested=automatic?Math.min(density,1.6,Math.sqrt(budget/pixels)):
+    resolution==='native'?density:parseInt(resolution,10)/Math.min(width,height)
+  // The HDR pipeline has several full-size targets. Bound allocation even
+  // on a high-DPI multi-monitor desktop or a very thin window.
+  const scale=Math.min(requested,Math.sqrt(3840*2160/pixels),maxSide/Math.max(width,height))
+  const dimension=n=>Math.max(1,automatic||scale<requested?Math.floor(n*scale):Math.round(n*scale))
+  return {width:dimension(width),height:dimension(height)}
+}
+
+// Measure completed frame intervals in wall time, independently of
+// simulation ticks, slow motion and the adaptive scenery controller.
+export class FrameRate{
+  constructor(){this.reset()}
+  reset(){
+    this.start=null
+    this.frames=0
+  }
+  sample(now){
+    if(this.start===null){this.start=now;return null}
+    this.frames++
+    const elapsed=now-this.start
+    if(elapsed<750)return null
+    const fps=Math.round(1000*this.frames/elapsed)
+    this.start=now
+    this.frames=0
+    return fps
+  }
+}
+
 // Auto spends less time on distant scenery when the browser falls behind.
 // Instruments, hands, mirrors, the near pass and UI always retain their own
 // pixel grid. At the first step keep every pixel and rely on temporal AA.

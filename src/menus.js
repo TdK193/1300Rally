@@ -1,4 +1,5 @@
 import {outputs} from './acoustics.js'
+import {resolutions} from './graphics.js'
 import {controlRows} from './stageGuide.js'
 import {inspection} from './service.js'
 import {serviceTime} from './damage.js'
@@ -45,41 +46,44 @@ export function filmScreen(kind,v,index,car,score){
     <button class="skipFilm" data-act="skip" title="Skip (Enter, Space or Esc)"><kbd>Enter</kbd> Skip ${icon('go')}</button>
   </div>`
 }
-function paintDial(car,keys=false){
+function paintDial(car,keys=false,pad=false){
   if(!(car?.liveries?.length>1))return ''
   return `<nav class="paintDial" aria-label="Change livery">
-      <button aria-label="Previous livery" aria-keyshortcuts="Q" data-act="cycle:-1" title="Previous livery (Q)">${icon('left')}${keys?'<kbd>Q</kbd>':''}</button>
+      <button aria-label="Previous livery" aria-keyshortcuts="Q" data-act="cycle:-1" title="Previous livery (Q)">${icon('left')}${keys?'<kbd>'+(pad?'LB':'Q')+'</kbd>':''}</button>
       <span id="paintReadout" aria-live="polite">${paintReadout(car)}</span>
-      <button aria-label="Next livery" aria-keyshortcuts="E" data-act="cycle:1" title="Next livery (E)">${keys?'<kbd>E</kbd>':''}${icon('right')}</button>
+      <button aria-label="Next livery" aria-keyshortcuts="E" data-act="cycle:1" title="Next livery (E)">${keys?'<kbd>'+(pad?'RB':'E')+'</kbd>':''}${icon('right')}</button>
     </nav>`
 }
-export function controlsFooter(kind,full,car,retired=false){
-  const highlights='<button class="hint" data-act="highlights" aria-keyshortcuts="H"><kbd>H</kbd> Highlights</button>'
-  const help=`<button class="hint" data-act="controls">${icon('keys')} Controls</button>`
-  const back='<button class="hint" data-act="back"><kbd>Esc</kbd> Back</button>'
-  const nav=`<span class="hint"><kbd>↑</kbd><kbd>↓</kbd> Navigate</span><span class="hint"><kbd>Enter</kbd> Select</span>`
+export function controlsFooter(kind,full,car,retired=false,pad=false){
+  const cap=(key,button)=>pad?`<kbd class="${button.length===1?'padFace':'padButton'}">${button}</kbd>`:key?`<kbd>${key}</kbd>`:''
+  const confirm=cap('Enter','A'),cancel=cap('Esc','B'),bumpers=cap('Q','LB')+cap('E','RB')
+  const highlights=`<button class="hint" data-act="highlights" aria-keyshortcuts="H">${cap('H',kind==='pause'?'Y':'X')} Highlights</button>`
+  const help=`<button class="hint" data-act="controls">${pad?cap('',kind==='stages'||kind==='battle'?'View':'X'):icon('keys')} Controls</button>`
+  const back=`<button class="hint" data-act="back">${cancel} Back</button>`
+  const nav=`<span class="hint"><kbd>↑</kbd><kbd>↓</kbd> Navigate</span><span class="hint">${confirm} Select</span>`
   if(kind==='battle')return `<aside>${back}
-    <button class="hint launchHint" data-act="launch"><kbd>Enter</kbd> Start battle</button>
-    <button class="hint viewHint" data-act="gridView" aria-keyshortcuts="C"><kbd>C</kbd> Car view</button>
+    <button class="hint launchHint" data-act="launch">${confirm} Start battle</button>
+    <button class="hint viewHint" data-act="gridView" aria-keyshortcuts="C">${cap('C','X')} Car view</button>
     <span class="hint pickHint"><kbd>↑</kbd><kbd>↓</kbd> Circuit</span>
     <span class="hint pickHint"><kbd>←</kbd><kbd>→</kbd> Car</span>
-    <span class="hint difficultyHint"><kbd>Q</kbd><kbd>E</kbd> Difficulty</span></aside>${help}`
-  if(kind==='podium')return `<aside>${nav}</aside><aside>${highlights}<button class="hint" data-act="back"><kbd>Esc</kbd> Battle setup</button></aside>`
-  if(kind==='home')return `<aside><span class="hint"><kbd>←</kbd><kbd>→</kbd> Navigate</span><span class="hint"><kbd>Enter</kbd> Select</span></aside><aside><button class="hint" data-act="credits">Credits</button>${help}</aside>`
+    <span class="hint difficultyHint">${bumpers} Difficulty</span></aside>${help}`
+  if(kind==='podium')return `<aside>${nav}</aside><aside>${highlights}<button class="hint" data-act="back">${cancel} Battle setup</button></aside>`
+  if(kind==='home')return `<aside><span class="hint">${pad?'<kbd>Left stick</kbd><kbd>D-pad</kbd>':'<kbd>←</kbd><kbd>→</kbd>'} Navigate</span><span class="hint">${confirm} Select</span></aside><aside><button class="hint" data-act="credits">${cap('','Y')}Credits</button>${help}</aside>`
   if(kind==='garage'){
     const change=car.liveries?.length>1
     return `<aside class="garageKeys">${back}<span class="hint"><kbd>↑</kbd><kbd>↓</kbd> Car</span>
-      ${change?'<span class="hint liveryKeys"><kbd>Q</kbd><kbd>E</kbd> Livery</span>':''}
-      <button id="panelSwitch" data-act="panel" class="hint" aria-keyshortcuts="H" hidden><kbd>H</kbd><span></span></button>
+      ${change?'<span class="hint liveryKeys">'+bumpers+' Livery</span>':''}
+      ${pad?'<span class="hint">'+cap('','X')+' Camera</span>':''}
+      <button id="panelSwitch" data-act="panel" class="hint" aria-keyshortcuts="H" hidden>${cap('H','Y')}<span></span></button>
     </aside>
     ${paintDial(car)}
-    <span class="hint garageMouse">${icon('mouse')} Drag to rotate · Scroll to zoom</span>`
+    <span class="hint garageMouse">${pad?'<kbd>←</kbd><kbd>→</kbd> Rotate':icon('mouse')+' Drag to rotate · Scroll to zoom'}</span>`
   }
-  if(kind==='stages')return `<aside>${back}<span class="hint"><kbd>↑</kbd><kbd>↓</kbd> ${full?'Preview':'Stage'}</span><span class="hint"><kbd>Enter</kbd> Start</span></aside>${paintDial(car,true)}${help}`
-  if(kind==='settings')return `<aside>${back}<span class="hint"><kbd>←</kbd><kbd>→</kbd> Adjust</span></aside>${help}`
+  if(kind==='stages')return `<aside>${back}<span class="hint"><kbd>↑</kbd><kbd>↓</kbd> ${full?'Preview':'Stage'}</span><span class="hint">${confirm} Start</span></aside>${paintDial(car,true,pad)}<aside>${pad?'<button class="hint" data-act="chooseCar">'+cap('','Y')+' Garage</button>':''}${help}</aside>`
+  if(kind==='settings')return `<aside>${back}<span class="hint moveHint"><kbd>↑</kbd><kbd>↓</kbd> Navigate</span><span class="hint"><kbd>←</kbd><kbd>→</kbd> Adjust</span><span class="hint sectionHint">${bumpers} Section</span></aside>${help}`
   if(kind==='controls'||kind==='credits'||kind==='error')return back
   if(kind==='results')return `<aside>${nav}</aside><aside>${highlights}
-    ${full?'<button class="hint" data-act="details"><kbd>S</kbd> <span>Stage sectors</span></button>':''}
+    ${full?'<button class="hint" data-act="details">'+cap('S','Y')+' <span>Stage sectors</span></button>':''}
     <button class="hint" data-act="finishPhoto"><kbd>K</kbd> Save photo</button></aside>`
   if(kind==='pause')return `<aside>${nav}</aside><aside>${retired?highlights:''}${help}</aside>`
   return ''
@@ -225,15 +229,21 @@ export function pauseScreen(track,ready,v,driving=true){
   ['settings','Settings','settings'],['home','Main menu','home']
 ])}</section>${v?inspection(v):''}`}
 const levels=[0,.1,.2,.3,.4,.5,.6,.7,.8,.9,1]
-export const settingsRows=[
+const displayRows=[
+  ['quality','Graphics',['low','medium','auto','high']],
+  ['resolution','Resolution',resolutions],
+  ['fps','FPS counter',[false,true]],
+  ['shake','Camera motion',[0,.5,1]],
+  ['blur','Motion blur · Auto / High',[0,.5,1]]
+]
+const drivingRows=[
   ['transmission','Gearbox',['automatic','manual']],
   ['sensitivity','Steering sensitivity',[.7,.85,1,1.15,1.3]],
-  ['quality','Graphics',['low','medium','auto','high']],
   ['vibration','Controller vibration',[0,.35,.65,1]],
-  ['shake','Camera motion',[0,.5,1]],
-  ['blur','Motion blur · Auto / High',[0,.5,1]],
   ['comparison','Best run · B',['off','delta','ghost']],
-  ['films','Stage movies',['both','finish','off']],
+  ['films','Stage movies',['both','finish','off']]
+]
+const soundRows=[
   ['output','Audio output',outputs],
   ['volume','Master volume',levels],
   ['engineVolume','Engine & gearbox',levels],
@@ -242,14 +252,26 @@ export const settingsRows=[
   ['underbodyVolume','Underbody debris',[0,.25,.5,.75,1,1.25,1.5]],
   ['weatherVolume','Weather & ambience',levels]
 ]
+export const settingsRows=[...displayRows,...drivingRows,...soundRows]
+export function settingValue(value){
+  if(typeof value==='boolean')return value?'On':'Off'
+  return typeof value==='number'?Math.round(100*value)+'%':value
+}
 export function settingsScreen(settings){
-  return `<section class="pane settingsPage">${header('Settings')}
-    <div class="settingsRows">${settingsRows.map(([name,label])=>`<div data-option class="setting" data-setting="${name}">
-      <span>${label}</span>
+  const group=(title,rows)=>`<div class="settingGroup" role="group" aria-label="${title}">
+    <h3>${title}</h3>
+    ${rows.map(([name,label])=>`<div data-option class="setting" data-setting="${name}">
+      <span>${label}${name==='resolution'?'<small id="outputSize"></small>':name==='fps'?'<kbd>I</kbd>':''}</span>
       <button aria-label="Decrease ${label}" data-act="dec:${name}">${icon('left')}</button>
-      <b>${typeof settings[name]==='number'?Math.round(100*settings[name])+'%':settings[name]}</b>
+      <b aria-live="polite">${settingValue(settings[name])}</b>
       <button aria-label="Increase ${label}" data-act="inc:${name}">${icon('right')}</button>
-    </div>`).join('')}</div>
+    </div>`).join('')}
+  </div>`
+  return `<section class="pane settingsPage">${header('Settings')}
+    <div class="settingsRows">
+      <div>${group('Display',displayRows)}${group('Driving',drivingRows)}</div>
+      ${group('Sound',soundRows)}
+    </div>
   </section>`
 }
 export function controlsScreen(battle=false){
