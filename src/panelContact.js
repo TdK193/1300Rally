@@ -211,7 +211,8 @@ function hitCar(b,v){
   relative.crossVectors(omega,point).add(velocity)
   reaction.copy(b.velocity)
   const impulse=deflectPanel(b,face,arm,'steel',relative)
-  if(!impulse)return
+  // Cosmetic cargo can be pushed aside without changing a Break's time.
+  if(!impulse||b.cargo)return
   reaction.sub(b.velocity).multiplyScalar(b.mass)
   if(f){
     f.velocity.addScaledVector(reaction,1/d.mass)

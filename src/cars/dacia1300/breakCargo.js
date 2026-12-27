@@ -312,7 +312,7 @@ function climbingRope(b,rescue){
 }
 
 function pack(b,m,e){
-  if(e.id==='mandarin')return false
+  if(e.id==='mandarin'||e.kegs)return false
   if(e.id==='posta'){parcels(b);return false}
   if(e.id==='visiniu'){suitcase(b,m,luggageFinish('Oxblood case',0x873d26,'leather'),-.067,1.694);return false}
   const rescue=e.id==='salvamont',woods=e.id==='carpati'

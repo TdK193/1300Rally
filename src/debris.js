@@ -120,8 +120,11 @@ function advance(body,course,step){
   momentum.multiplyScalar(1/(1+step*(supported?3.84:.3)))
   if(supported)velocity.multiplyScalar(1/(1+step*1.5))
   body.age+=step
+  // A keg can rock indefinitely by a few millimetres between adjacent
+  // rim samples. Allow that rotation once the drum is nearly still.
+  const rocking=body.cargo&&body.age>4&&velocity.lengthSq()<.0225
   const quiet=velocity.lengthSq()<(body.contacts ? .046 : .017)
-    &&angular(body,momentum,spin).lengthSq()<(body.contacts ? .24 : .12)
+    &&angular(body,momentum,spin).lengthSq()<(rocking ? 2 : body.contacts ? .24 : .12)
   // Rounded panels rock between support points. Allow a quiet tick with
   // no active corner, but do not put a panel to sleep in free flight.
   body.rest=quiet?(supported?body.rest+1:body.contacts?Math.max(0,body.rest-2):0):0

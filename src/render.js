@@ -438,12 +438,14 @@ export class RallyRenderer {
       return
     }
     if(this.fixed){
-      const truck=this.car.pickup
-      const h=Math.max(truck?2.54:2.35,(this.fixed===2?(truck?5.72:5.4):2.55)/this.aspect)*this.zoom
+      const truck=this.car.pickup,loaded=this.car.livery?.kegs,profile=this.fixed===2
+      const width=profile?(loaded?6.06:truck?5.72:5.4):2.55
+      const h=Math.max(loaded?2.98:truck?2.54:2.35,width/this.aspect)*this.zoom
       const x=h*this.aspect*.5
+      const shift=profile&&loaded?-.134*x:0
       const c=this.ortho??=new T.OrthographicCamera()
-      Object.assign(c,{left:-x,right:x,top:h*.5,bottom:-h*.5,near:.1,far:16})
-      c.position.set(Math.sin(this.orbit)*6,truck?.768:.68,-Math.cos(this.orbit)*6)
+      Object.assign(c,{left:shift-x,right:shift+x,top:h*.5,bottom:-h*.5,near:.1,far:16})
+      c.position.set(Math.sin(this.orbit)*6,loaded?.91:truck?.768:.68,-Math.cos(this.orbit)*6)
       c.lookAt(0,c.position.y,0);c.updateProjectionMatrix()
       this.wall.quaternion.copy(c.quaternion)
       this.wall.position.set(-Math.sin(this.orbit)*4,.0,Math.cos(this.orbit)*4)
@@ -624,6 +626,7 @@ export class RallyRenderer {
     if(this.ext.loose){
       if(this.ext.loose.parent!==this.scene)this.scene.add(this.ext.loose)
       this.ext.loose.update(vehicle,this.world.ground,film?shot.ray.time:0)
+      if(view.kegs?.loose.some(b=>b.rest<18&&c.position.distanceToSquared(b.x)<1600))this.ext.loose.changed=true
     }
     if(this.world.lamps)shadeLoose(this.world.lamps,vehicle,this.pack?.race?.entries,c.position,
       film?shot.ray.time:0,this.ext.loose?.panels)

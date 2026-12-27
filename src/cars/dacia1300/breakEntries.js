@@ -1,3 +1,5 @@
+import {assetURL} from '../../assetBytes.js'
+
 // Original Romanian competition and support-car designs. The numbers are
 // stable even on the two road cars, whose registrations carry the year.
 export const breakEntries=(stock,rally)=>[
@@ -8,5 +10,26 @@ export const breakEntries=(stock,rally)=>[
   {id:'delta',name:'Delta Dunării',number:'24',colour:'#287db1',accent:'#ff6620',registration:'1-TL-2412'},
   {id:'posta',name:'Poșta',number:'62',colour:'#f7c137',accent:'#164587',roadTrim:true,registration:'3-B-6213'},
   {id:'mandarin',name:'Portocaliu 1976',year:1976,number:'76',colour:'#df5216',accent:'#f2e7d0',roadTrim:true,registration:'1-AG-1976'},
-  {id:'visiniu',name:'Vișiniu',year:1978,number:'78',colour:'#690e24',accent:'#c9ae80',roadTrim:true,registration:'1-BV-1978'}
+  {id:'visiniu',name:'Vișiniu',year:1978,number:'78',colour:'#690e24',accent:'#c9ae80',roadTrim:true,registration:'1-BV-1978'},
+  {id:'delta-beer',name:'Delta Beer',number:'14',colour:'#06372b',accent:'#ffb632',rack:true,kegs:true,
+    chase:{height:2.46,distance:7.17},registration:'1-B-1414'}
 ].map(e=>({...e,estate:true,headlights:e.roadTrim?stock:rally}))
+
+// Both bonnet projections and the door skins bake the same print into
+// their canvases. Decode it once, only when selecting this entry.
+let delivery
+export async function breakFinish(entry){
+  if(!entry.kegs||typeof Image==='undefined')return entry
+  if(!delivery){
+    const otter=new Image()
+    otter.src=assetURL('/car/delta-otter.webp')
+    const fonts=globalThis.document?.fonts
+    delivery=Promise.all([otter.decode(),fonts?.load('400 24px "Archivo Black"'),
+      fonts?.load('700 24px "Barlow Condensed"','VĂCĂREȘTI'),
+      fonts?.load('italic 800 24px "Barlow Condensed"')]).then(()=>({...entry,otter})).catch(error=>{
+      delivery=null
+      throw error
+    })
+  }
+  return delivery
+}

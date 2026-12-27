@@ -4,11 +4,22 @@ import {basketSize} from './rackContact.js'
 import {sphereContact} from './scenery.js'
 import {riverAt} from './immersion.js'
 import {clamp} from './stages.js'
+import {kegSlots,radius} from './cars/dacia1300/kegLayout.js'
 
-// The two equipped estates share the ballast and springs of the other
+// The equipped estates share the ballast and springs of the other
 // entries. Animate the brackets and straps without feeding an advantage
 // back into the stopwatch when a carrier tears off.
 export const rackCentre=[0,1.574,.728]
+// The same spring deflection positions the load in the renderer and at
+// the instant an individual restraint fails.
+export function carrierPose(c,pivot,secured){
+  const [x,y,z]=rackCentre,wear=c?.wear||0
+  pivot.position.set(x+(c?.x||0)*.24,y+(c?.lift||0)*.5-.026*wear,z+(c?.z||0)*.24)
+  pivot.rotation.set((c?.z||0)*.29,0,-.038*wear*(c?.side||0)-(c?.x||0)*.32)
+  pivot.scale.y=1-.19*wear
+  secured.position.set((c?.shiftX||0)+(c?.x||0)*.67,(c?.lift||0)*.5,(c?.shiftZ||0)+(c?.z||0)*.67)
+  secured.rotation.set((c?.z||0)*.38,wear*(c?.side||0)*.026,-(c?.x||0)*.57)
+}
 export function fitCarrier(){
   return {x:0,z:0,lift:0,vx:0,vz:0,vy:0,vertical:0,shiftX:0,shiftZ:0,wear:0,
     hit:0,body:null,releasedAt:null,side:0}
@@ -63,6 +74,9 @@ for(const side of [-1,1]){
   for(const z of [.085,.74,1.365])probes.push([side*.492,1.61,z])
   for(const z of [.415,1.074])probes.push([side*.171,1.641,z])
 }
+const loaded=probes.slice()
+for(const [i,p] of kegSlots.entries())if(p.roof)
+  for(const dx of [-.141,.141])loaded.push([p.x+dx,p.y,p.z,i])
 
 // Resolve the first contact with a projecting load before the steel roof
 // meets the ground. A scrape bends the stays while a tumbling or sliding
@@ -72,10 +86,11 @@ export function checkCarrier(v,spin){
   const c=v.carrier,f=v.excursion,course=v.course
   if(!course?.ground)return
   let worst=0,side=0
-  for(const [x,y,z] of probes){
+  for(const [x,y,z,slot] of v.kegs?loaded:probes){
+    if(slot!=null&&v.kegs.released&(1<<slot))continue
     arm.set(x,y,z).sub(f.centre).applyQuaternion(f.rotation)
     corner.copy(f.location).add(arm)
-    const r=.059,X=corner.x,Z=corner.z
+    const r=slot!=null?radius:.059,X=corner.x,Z=corner.z
     let depth=course.ground(X,Z)+r-corner.y
     if(depth>0){
       const h=course.ground
@@ -91,6 +106,11 @@ export function checkCarrier(v,spin){
     pointVelocity.crossVectors(spin,arm).add(f.velocity)
     const inward=Math.max(0,-pointVelocity.dot(normal))
     const stress=inward+.32*pointVelocity.length()+depth*46
+    if(slot!=null){
+      // The keg can shear its own webbing before the basket hits.
+      if(stress>5.23)v.kegs.torn|=1<<slot
+      continue
+    }
     if(stress>worst){
       worst=stress
       side=Math.sign(x)

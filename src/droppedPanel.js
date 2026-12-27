@@ -109,8 +109,15 @@ function floor(body,road){
 }
 
 export function movePanels(v,dt,field,ownerVisible=true,poses,decisionTime){
+  return moveLooseParts(v,dt,v.condition.panels,field,ownerVisible,poses,decisionTime)
+}
+
+// Detached cargo uses the same road, barrier, shell and pair solver. Keep
+// it in a separate list so it cannot change the path of a scored panel.
+export function moveLooseParts(v,dt,list,field,ownerVisible=true,poses,decisionTime){
   let active=false
-  for(const b of v.condition.panels){
+  if(!field&&ownerVisible)placeCar(frame,v)
+  for(const b of list){
     if(v.elapsed-b.at+1e-8<b.age+dt)continue
     b.onScrape=scrape
     b.onKnock=knock
@@ -126,7 +133,7 @@ export function movePanels(v,dt,field,ownerVisible=true,poses,decisionTime){
         const car=e.vehicle,own=car===v
         if(contactsParts(e,own,decisionTime))strikeShell(b,car,own,dt,poses?.[e.index])
       }
-    }else if(ownerVisible)strikeShell(b,v,true,dt)
+    }else if(ownerVisible)strikeShell(b,v,true,dt,frame)
     if(course||b.rest<sleep){
       course??=contactCourse(v,b,v.course?.ground)
       strikePanel(b,v,course,b.at+b.age,dt)
@@ -140,7 +147,7 @@ export function movePanels(v,dt,field,ownerVisible=true,poses,decisionTime){
     b.onScrape=b.onKnock=null
     if(b.rest<sleep)active=true
   }
-  if(active&&!field)resolvePanels(v,v,dt)
+  if(active&&!field)resolvePairs(v,v,dt,list,list)
   return active
 }
 
@@ -148,7 +155,9 @@ export function movePanels(v,dt,field,ownerVisible=true,poses,decisionTime){
 // The support key is the immutable set of stamped points (also shared
 // by replay snapshots), never a reference to another mutable body.
 export function resolvePanels(v,w,dt){
-  const list=v.condition.panels,other=w.condition.panels
+  resolvePairs(v,w,dt,v.condition.panels,w.condition.panels)
+}
+function resolvePairs(v,w,dt,list,other){
   for(let i=0;i<list.length;i++){
     const a=list[i]
     if(!a.age)continue

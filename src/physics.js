@@ -1,5 +1,6 @@
 import {reachWater} from './immersion.js'
 import {fitCarrier,moveCarrier} from './carrier.js'
+import {kegLoad,moveKegs,recoverLoad} from './kegLoad.js'
 import {leavingDeck} from './bridge.js'
 import {audience,scatter} from './scatter.js'
 import {moveDebris} from './debris.js'
@@ -38,6 +39,7 @@ export class Vehicle {
   constructor(track,spec,climate=localWeather(track),course=null,livery=null){
     this.course=course
     this.carrier=livery?.rack?fitCarrier():null
+    this.kegs=livery?.kegs?kegLoad():null
     this.audience=audience(course?.crowd)
     this.barriers=Object.freeze([])
     this.cleared=new Set()
@@ -58,6 +60,7 @@ export class Vehicle {
     this.recover(0)
   }
   recover(s,offset=0){
+    if(this.kegs)recoverLoad(this)
     if(this.track.circuit)s=wrapStation(this.track,s)
     this.film.surges=[]
     this.film.splash=0
@@ -87,7 +90,7 @@ export class Vehicle {
   get view(){
     return {field:this.field,audience:this.audience,wreckage:this.wreckage,debris:this.debris,barriers:this.barriers,excursion:this.excursion,litres:this.litres,condition:this.condition,steer:this.steer,spin:this.spin,brake:this.brake,gear:this.gear,rpm:this.rpm,
       fourWheelDrive:!!this.drive.coupled,countdown:this.countdown,
-      carrier:this.carrier,roll:this.roll+this.kickRoll,pitch:this.pitch+this.kickPitch,heave:this.heave,speed:this.speed,
+      carrier:this.carrier,kegs:this.kegs,roll:this.roll+this.kickRoll,pitch:this.pitch+this.kickPitch,heave:this.heave,speed:this.speed,
       shiftWait:this.shiftWait,oldGear:this.oldGear,brakeReach:this.brakeReach,
       lateral:this.ay,forward:this.ax,turnRate:this.rate,shakeSpeed:this.shake,
       tyres:this.tyres,wheelSpin:this.wheelSpin,wheelSteer:this.wheelSteer,odometer:this.odometer,
@@ -122,6 +125,7 @@ export class Vehicle {
     this.wiper.step(dt,this.u,this.cover)
     conditionStep(this,dt)
     if(this.carrier)moveCarrier(this,dt)
+    if(this.kegs)moveKegs(this,dt)
     if(!this.sharedWorld){
       moveDebris(this,dt)
       if(this.condition.shed)moveShed(this,dt)

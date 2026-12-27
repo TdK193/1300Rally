@@ -3,6 +3,7 @@
 // the words and numerals always read forwards to an observer.
 const white='#fff9e8',ink='#10171c',blue='#083775',gold='#ffbc0c',red='#c61c1a',rust='#ed5617'
 const fir='#103f35',ochre='#e6ae45',postal='#123878'
+const sage='#97b9a2',cream='#fff4d6'
 const display='"Archivo Black",Arial,sans-serif',narrow='"Barlow Condensed",Arial,sans-serif'
 function brush(c,s=1){
   const block=(paint,x,y,w,h)=>{c.fillStyle=paint;c.fillRect(x,y,w,h)}
@@ -87,12 +88,44 @@ function forest(c,x,right,base){
   }
 }
 
+// Reed beds flank the wheel openings. The otter faces the front wheel
+// on either side while the signwriting reads from left to right.
+function brewery(c,s,e){
+  const {block,stroke,poly,label,roundel}=brush(c,-s)
+  const amber=e.accent
+  for(const [dy,w,paint] of [[-25,6,cream],[0,29,amber],[30,13,sage],[50,5,sage]]){
+    stroke(paint,w,[-2230,328+dy],[-1470,317+dy,-1170,331+dy,-965,491+dy],
+      [-804,618+dy,-724,618+dy,-505,618+dy],[440,618+dy],
+      [914,618+dy,902,305+dy,1307,305+dy],[2210,305+dy])
+  }
+  for(const [x,y,scale,dir] of [[-1810,312,.54,-1],[-997,423,.71,-1],[1126,307,.66,1],[1573,274,.89,1],[1795,282,.6,-1],[1958,287,.46,1]]){
+    c.save();c.translate(x,y);c.scale(dir*scale,scale)
+    for(let i=0;i<7;i++){
+      const a=i*29-72,t=-77-(i*47%106)
+      poly(i%2?sage:'#43836b',[0,0],[a*.43,-22,a,t],[a*.17,-39,19,0])
+    }
+    for(const [u,v] of [[-49,-121],[32,-170],[87,-93]]){
+      stroke(sage,5,[0,0],[u*.45,-42,u,v])
+      stroke(amber,15,[u,v],[u*1.14,v-49])
+    }
+    c.restore()
+  }
+  roundel(e.number,-1228,259,99,amber,cream,e.colour)
+  if(e.otter)c.drawImage(e.otter,-601,117,512,512)
+  label('DELTA',539,298,595,196,cream)
+  label('B E E R',539,430,366,109,cream)
+  for(const x of [246,749])block(amber,x,425,83,10)
+  label('BERE CRAFT   •   BUCUREȘTI',514,520,397,46,sage,'700',narrow)
+  label('D E L T A   V Ă C Ă R E Ș T I',1620,383,476,46,cream,'700',narrow)
+}
+
 export function paintQuarters(c,w,h,s,e){
   c.save()
   c.translate(w*.5,0);c.scale(-s*w/4800,h/1000)
   const {block,disc,poly,stroke,label,roundel}=brush(c,-s)
   const n=e.number
-  if(e.id==='pitesti'){
+  if(e.kegs)brewery(c,s,e)
+  else if(e.id==='pitesti'){
     // Blue works sweep, Romanian ribbon and an enamel-white number disc.
     const sweep=(d,tint)=>poly(tint,[-2270,498+d],[-1090,466+d],[-325,445+d],
       [105,433+d,397,337+d,812,246+d],[1105,181+d,1250,154+d,1500,154+d],[2300,154+d],
@@ -183,7 +216,16 @@ export function paintRoof(c,w,h,e){
   c.save()
   c.translate(w*.5,h*.5);c.scale(w/2000,h/4800)
   const {block,stroke,poly,label,roundel,disc}=brush(c),n=e.number
-  if(e.id==='pitesti'){
+  if(e.kegs){
+    for(const k of [-1,1]){
+      block(cream,k*447,-2240,k*6,4350)
+      block(e.accent,k*464,-2240,k*27,4350)
+      block(sage,k*502,-2240,k*13,4350)
+    }
+    c.translate(0,-1460);c.rotate(Math.PI)
+    if(e.otter)c.drawImage(e.otter,-354,-447,708,692)
+    label('DELTA BEER',0,332,838,151,cream)
+  }else if(e.id==='pitesti'){
     ribbon(c,-477,-2477,4954)
     roundel(n,171,707,384,blue)
     c.translate(185,-1433);c.rotate(Math.PI)
@@ -234,7 +276,12 @@ export function paintTail(c,w,h,e){
   c.save()
   c.translate(w*.5,0);c.scale(w/2000,h/1000)
   const {block,stroke,poly,label}=brush(c)
-  if(e.id==='pitesti'){
+  if(e.kegs){
+    block(e.accent,-1000,291,2000,22)
+    block(sage,-1000,323,2000,9)
+    label('DELTA BEER',357,253,423,71,cream)
+    label('B E R E   C R A F T',-347,253,322,48,cream,'700',narrow)
+  }else if(e.id==='pitesti'){
     block(blue,-1000,180,2000,820)
     block(gold,-1000,154,2000,26);block(red,-1000,127,2000,27)
     block(white,-1000,219,2000,8)

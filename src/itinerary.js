@@ -48,7 +48,8 @@ const albums={
       delta:'/itinerary/balea-delta.webp',
       posta:'/itinerary/balea-posta.webp',
       mandarin:'/itinerary/balea-mandarin.webp',
-      visiniu:'/itinerary/balea-visiniu.webp'
+      visiniu:'/itinerary/balea-visiniu.webp',
+      'delta-beer':'/itinerary/balea-delta-beer.webp'
     },
     santa:{
       pitesti:'/itinerary/santa-pitesti.webp',
@@ -58,7 +59,8 @@ const albums={
       delta:'/itinerary/santa-delta.webp',
       posta:'/itinerary/santa-posta.webp',
       mandarin:'/itinerary/santa-mandarin.webp',
-      visiniu:'/itinerary/santa-visiniu.webp'
+      visiniu:'/itinerary/santa-visiniu.webp',
+      'delta-beer':'/itinerary/santa-delta-beer.webp'
     },
     apuseni:{
       pitesti:'/itinerary/apuseni-pitesti.webp',
@@ -68,7 +70,8 @@ const albums={
       delta:'/itinerary/apuseni-delta.webp',
       posta:'/itinerary/apuseni-posta.webp',
       mandarin:'/itinerary/apuseni-mandarin.webp',
-      visiniu:'/itinerary/apuseni-visiniu.webp'
+      visiniu:'/itinerary/apuseni-visiniu.webp',
+      'delta-beer':'/itinerary/apuseni-delta-beer.webp'
     },
     bicaz:{
       pitesti:'/itinerary/bicaz-pitesti.webp',
@@ -78,7 +81,8 @@ const albums={
       delta:'/itinerary/bicaz-delta.webp',
       posta:'/itinerary/bicaz-posta.webp',
       mandarin:'/itinerary/bicaz-mandarin.webp',
-      visiniu:'/itinerary/bicaz-visiniu.webp'
+      visiniu:'/itinerary/bicaz-visiniu.webp',
+      'delta-beer':'/itinerary/bicaz-delta-beer.webp'
     },
     dobrogea:{
       pitesti:'/itinerary/dobrogea-pitesti.webp',
@@ -88,7 +92,8 @@ const albums={
       delta:'/itinerary/dobrogea-delta.webp',
       posta:'/itinerary/dobrogea-posta.webp',
       mandarin:'/itinerary/dobrogea-mandarin.webp',
-      visiniu:'/itinerary/dobrogea-visiniu.webp'
+      visiniu:'/itinerary/dobrogea-visiniu.webp',
+      'delta-beer':'/itinerary/dobrogea-delta-beer.webp'
     },
     transalpina:{
       pitesti:'/itinerary/transalpina-pitesti.webp',
@@ -98,7 +103,8 @@ const albums={
       delta:'/itinerary/transalpina-delta.webp',
       posta:'/itinerary/transalpina-posta.webp',
       mandarin:'/itinerary/transalpina-mandarin.webp',
-      visiniu:'/itinerary/transalpina-visiniu.webp'
+      visiniu:'/itinerary/transalpina-visiniu.webp',
+      'delta-beer':'/itinerary/transalpina-delta-beer.webp'
     }
   },
   '1300-r100':{
