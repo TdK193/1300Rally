@@ -51,6 +51,7 @@ Each countdown highlights the camera, restart and road recovery keys in gold. Th
 | Restart stage | R |
 | Pause or go back | Esc |
 | Toggle HUD, sound or fullscreen | H, M or F |
+| Show or hide the FPS counter | I |
 | Save the rendered view without menus or HUD | K |
 | Instant replay or stage replay | T |
 | Create a clip during replay | V |
@@ -60,6 +61,8 @@ Each countdown highlights the camera, restart and road recovery keys in gold. Th
 Hold the throttle during the countdown to bring up the revs. The clutch takes up the load on GO. A gentler start helps on wet gravel. All cars use a simulated clutch and flywheel. The R100 has a limited-slip front differential.
 
 Standard gamepads use the left stick for steering, triggers for throttle and brake, bottom face button for the handbrake and shoulder buttons for shifts. Press the left or right stick for wipers or lamps. Press D-pad up to wash the windscreen. On supported pads **Controller vibration** adjusts road chatter, tyre slip, bumps and impacts. Set it to 0% to disable it.
+
+**Menu controls** switch to gamepad prompts when you use a controller. Use the left stick or D-pad to move, **A** to confirm and **B** to go back. In Settings use left and right to adjust values, **LB / RB** to jump sections (**Q / E** on a keyboard) and **Y** to toggle FPS. In stage selection **X** changes weather and **Y** opens the garage. In Rally Battle **X** changes the camera and **Y** switches weather.
 
 Under **Settings → Audio output**, choose **Stereo** for speakers or **Headphones** for binaural positioning. The browser defaults to **Headphones Pro**. It adds early reflections from the cabin and a longer return from rock walls and tunnels. Use ordinary stereo headphones with any second surround effect switched off. Look back as a Battle rival closes in, or listen to the change in the exhaust as you enter the Bicaz tunnel.
 
@@ -126,9 +129,13 @@ Open **Garage → Rear ¾** to see the boot lid, registration recess, fuel cap, 
 
 **Settings → Graphics** defaults to **Auto** for new players. It starts at High and aims for 60 fps. If the browser falls behind, the game first relies on temporal antialiasing and can then lower the scenery resolution. The cabin, instruments and UI stay at full output resolution. Saved presets stay in effect. Choose **High** for fixed render quality or photos. The simulation always runs at 120 Hz.
 
+**Settings → Display → Resolution** shows the actual 3D output size. **Auto** keeps the graphics preset's pixel budget. **Native** follows the screen's pixel density. Pick **540p, 720p, 900p, 1080p, 1440p or 2160p** to set the short edge independently of graphics quality. The game keeps your window's proportions and limits the output to a 4K pixel budget. The menus and HUD stay sharp even at 540p.
+
+Switch **FPS counter** on here or press **I** while driving. With Auto graphics, the counter also shows the current scenery resolution during the race. Both settings take effect immediately and are saved on this browser.
+
 The sun casts shadows across hillsides, the road and the car. Near shadows follow moving bodywork and soften with distance from the ground. Beyond them, the game caches shadows from solid scenery and samples the terrain and tree cover. Watch the light move over the dashboard as you leave the trees.
 
-On Transalpina, every preset draws the same banks of fog. Low and Medium use fewer samples, and the game can draw the mist even without floating point colour buffers. Low drops the live shadow map. Auto and High add motion blur and depth-based contact shadows on supported hardware. Weather and traction are repeatable between runs. Use **Settings → Motion blur** to adjust the shutter. Press I to check the frame rate and the current scenery resolution on Auto.
+On Transalpina, every preset draws the same banks of fog. Low and Medium use fewer samples, and the game can draw the mist even without floating point colour buffers. Low drops the live shadow map. Auto and High add motion blur and depth-based contact shadows on supported hardware. Weather and traction are repeatable between runs. Use **Settings → Motion blur** to adjust the shutter.
 
 Terrain tiles share their edge vertices even where the mountains switch to a coarser mesh. This also applies to the low-detail slopes seen in water. Trees blend from individual branches into distant silhouettes as the car moves. Grass, wildflowers and sunflower rows recede plant by plant. Directional shadows fade into the broader shade of the canopy.
 

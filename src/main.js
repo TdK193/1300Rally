@@ -1,4 +1,5 @@
 import {failureInfo,restartTarget} from './boot.js'
+import {FrameRate,resolutions} from './graphics.js'
 import {raceWeather} from './forecast.js'
 import {RaceFilm,RetirementRoll} from './raceFilm.js'
 import {HighlightFilm} from './highlights.js'
@@ -55,11 +56,15 @@ const get=k=>{
 const settings={quality:'auto',transmission:'automatic',sensitivity:1,vibration:.65,shake:.5,blur:1,comparison:'delta',films:'both',
   dynamic:false,volume:.7,engineVolume:1,roadVolume:1,roadDetail:1,weatherVolume:1,muted:false,...get('settings')}
 if(!outputs.includes(settings.output))settings.output='Headphones Pro'
+if(!resolutions.includes(settings.resolution))settings.resolution='auto'
+settings.fps=settings.fps===true
 // Respect an existing preference for softer (or muted) surface impacts.
 settings.underbodyVolume??=settings.roadDetail
 const lightMode=new URLSearchParams(location.search).get('light')==='1'
-let detailOverride=lightMode?'low':null
-const sessionSettings=()=>detailOverride?{...settings,quality:detailOverride}:settings
+// A safe start must also bypass a saved high-resolution buffer. Leave the
+// normal choices intact until the player changes each one explicitly.
+const overrides=lightMode?{quality:'low',resolution:'auto'}:{}
+const sessionSettings=()=>({...settings,...overrides})
 const audio=new Sound(), controls=new Controls(key)
 audio.prepare()
 const getCar=base=>inLivery(base,settings.liveries?.[base.id])
@@ -70,10 +75,18 @@ let initializing, titleReady=false, takePhoto=false, photo=null
 let tape=null,replay=null,results=''
 let finishPhoto=null,reference=null,retirement=null
 const ui=$('ui')
+const fps=new FrameRate()
+function resetCounter(){
+  fps.reset()
+  $('fps').hidden=!settings.fps
+  $('frameRate').textContent='–'
+  $('sceneSize').textContent=''
+}
+resetCounter()
 const startGuide=new StageGuide($('startGuide'))
 let screen='', selected=0, stageIndex=0, mode=0, full=false, times=[], previous='home',returnTo='home'
 let legForecasts=[],nextWeather=false
-let raceState='count', menuBeforePause=0
+let raceState='count', menuBeforePause=0, menuBeforeHelp=0
 let view, vehicle, countdown, stepBank=0, lastFrame=0, lastSplit=0, cueEnd=0
 let toastTimer
 function toast(message){
@@ -100,6 +113,11 @@ function select(i,blip=false){
   if(blip&&idx!==selected)audio.ui('select')
   selected=idx
   list.forEach((b,j)=>b.classList.toggle('selected',j===idx))
+  if(screen==='settings'){
+    const row=list[idx]
+    row.scrollIntoView({block:'nearest'})
+    if(row.previousElementSibling?.tagName==='H3')row.previousElementSibling.scrollIntoView({block:'nearest'})
+  }
   if(screen==='stages'){
     previewIndex=idx
     if(!full)stageIndex=idx
@@ -114,6 +132,27 @@ function panelSwitch(){
     button.querySelector('span').textContent=(lid.up?'Close ':'Open ')+panel
   }
 }
+let padHints=false
+function showHints(){
+  padHints=controls.device==='pad'
+  document.body.classList.toggle('usingPad',padHints)
+  $('footer').innerHTML=screen==='photo'?photoFooter():screen==='replay'?replayFooter():
+    menus.controlsFooter(screen,full,car,!!retirement,padHints)
+  if(screen==='garage')panelSwitch()
+  showMenuKeys()
+}
+function showMenuKeys(){
+  const cap=(selector,key,button)=>{
+    const label=ui.querySelector(selector+' kbd')
+    if(label)label.textContent=padHints?button:key
+  }
+  if(screen==='settings')cap('[data-setting="fps"]','I','Y')
+  if(screen==='battle')cap('.launchBattle','Enter','A')
+  if(screen==='film')cap('.skipFilm','Enter','A')
+  if(screen==='battle'||screen==='stages'||screen==='results'){
+    cap('.forecastChoice','W',screen==='stages'?'X':screen==='battle'?'Y':'View')
+  }
+}
 function page(kind,html='',which=0){
   if(retirement&&!movie?.highlights&&!['pause','replay','photo'].includes(kind)){
     retirement=null
@@ -124,6 +163,7 @@ function page(kind,html='',which=0){
     finishPhoto=null
   }
   screen=kind
+  if(settings.fps)resetCounter()
   titleReady=false
   if(kind!=='garage')audio.room(false)
   const play=kind==='race'||kind==='count', film=kind==='film'
@@ -136,11 +176,11 @@ function page(kind,html='',which=0){
   $('hud').hidden=!play
   $('meta').hidden=play||film||kind==='loading'
   ui.innerHTML=html
+  if(kind==='settings')showOutputSize()
   if(kind==='results'&&full&&ui.querySelector('.legWeather')){
     ui.querySelector('.legWeather').innerHTML=menus.legWeather(stages[stageIndex+1],nextWeather)
   }
-  $('footer').innerHTML=kind==='photo'?photoFooter():kind==='replay'?replayFooter():menus.controlsFooter(kind,full,car,!!retirement)
-  if(kind==='garage')panelSwitch()
+  showHints()
   if(!play&&!film){
     if(kind!=='pause'||!retirement?.playing)audio.stop()
     battle?.sound.dispose();controls.clear()
@@ -165,11 +205,12 @@ function restartGame(light){
 async function prepare(at){
   at('render')
   if(!initializing)initializing=import('./render.js').then(({RallyRenderer})=>{
-    view=new RallyRenderer($('view'),lightMode)
+    const {quality,resolution}=sessionSettings()
+    view=new RallyRenderer($('view'),lightMode,quality,resolution)
     view.garageSound=cue=>audio.latch(cue)
     view.blur=settings.blur
     view.hands=settings.hands!==false
-    view.resize(sessionSettings().quality)
+    showOutputSize()
   })
   await initializing
   at('car')
@@ -276,6 +317,7 @@ async function setupBattle(){
 function chooseBattle(type,arg){
   if(screen!=='battle'||!battle.choose(type,arg))return
   ui.innerHTML=battle.setup()
+  showMenuKeys()
   battle.preview().catch(error=>failed(error,'stage'))
 }
 function startBattle(showFilm){
@@ -482,16 +524,26 @@ function details(){
   const active=ui.querySelector('.resultsPage').classList.toggle('showSectors')
   $('footer').querySelector('[data-act="details"] span').textContent=active?'Rally times':'Stage sectors'
 }
+function showOutputSize(){
+  if(screen!=='settings'||!view)return
+  const {width,height}=view.r.domElement
+  $('outputSize').textContent=width+' × '+height
+}
+function showSetting(name){
+  if(screen==='settings')ui.querySelector('[data-setting="'+name+'"] b').textContent=menus.settingValue(settings[name])
+}
 function adjust(name,dir){
-  const values=menus.settingsRows.find(row=>row[0]===name)[2]
+  const idx=menus.settingsRows.findIndex(row=>row[0]===name)
+  const values=menus.settingsRows[idx][2]
   settings[name]=values[(values.indexOf(sessionSettings()[name])+dir+values.length)%values.length]
-  if(name==='quality')detailOverride=null
-  if(name==='quality'&&view)view.resize(sessionSettings().quality)
+  delete overrides[name]
+  if(name==='quality'||name==='resolution')resizeView()
+  if(name==='fps')resetCounter()
   if(name==='blur'&&view)view.blur=settings.blur
   if(name==='volume')settings.muted=false
   updateButtons();store('settings',settings)
-  const idx=menus.settingsRows.findIndex(row=>row[0]===name)
-  ui.innerHTML=menus.settingsScreen(sessionSettings());select(idx)
+  showSetting(name)
+  if(screen==='settings')select(idx)
 }
 function back(){
   if(screen==='error'){restartGame(false);return}
@@ -502,8 +554,8 @@ function back(){
     if(previous==='pause')page('pause',pauseMenu(),menuBeforePause)
     else home(4)
   }else if(screen==='controls'){
-    if(returnTo==='pause')page('pause',pauseMenu())
-    else if(returnTo==='settings')page('settings',menus.settingsScreen(sessionSettings()))
+    if(returnTo==='pause')page('pause',pauseMenu(),menuBeforeHelp)
+    else if(returnTo==='settings')page('settings',menus.settingsScreen(sessionSettings()),menuBeforeHelp)
     else if(returnTo==='stages')startMenu(full,previewIndex)
     else if(returnTo==='battle')page('battle',battle.setup())
     else home()
@@ -551,6 +603,7 @@ async function action(act){
       else if(screen==='results'&&full&&ui.querySelector('.legWeather')){
         nextWeather=!nextWeather
         ui.querySelector('.legWeather').innerHTML=menus.legWeather(stages[stageIndex+1],nextWeather)
+        showMenuKeys()
       }
       else if(screen==='stages'){
         settings.dynamic=!settings.dynamic
@@ -680,19 +733,38 @@ async function action(act){
     }
     case 'settings':
       previous=screen;menuBeforePause=selected;page('settings',menus.settingsScreen(sessionSettings()));break
-    case 'controls':returnTo=screen;page('controls',menus.controlsScreen(!!battle));break
+    case 'controls':returnTo=screen;menuBeforeHelp=selected;page('controls',menus.controlsScreen(!!battle));break
     case 'credits':page('credits',menus.creditsScreen());break
     case 'dec':case 'inc':adjust(arg,type==='inc'?1:-1);break
     case 'sound':
       if(!settings.volume){settings.volume=.7;settings.muted=false}
       else settings.muted=!settings.muted
       updateButtons();store('settings',settings)
-      if(screen==='settings')ui.innerHTML=menus.settingsScreen(sessionSettings()),select(selected)
+      showSetting('volume')
       toast(settings.muted?'Sound off':'Sound on');audio.ui('detent');break
     case 'fullscreen':
       try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen()}
       catch{toast('Use your browser’s fullscreen shortcut')}
       break
+  }
+}
+function menuButton(code){
+  if(code==='PadView'){
+    if(screen==='stages'||screen==='battle')return action('controls')
+    if(screen==='results'&&full)return action('weather')
+    return
+  }
+  const x=code==='PadX'
+  if(screen==='home')return action(x?'controls':'credits')
+  if(screen==='stages')return action(x?'weather':'chooseCar')
+  if(screen==='battle')return action(x?'gridView':'weather')
+  if(screen==='settings')return x?action('controls'):key('KeyI')
+  if(screen==='pause')return action(x?'controls':'highlights')
+  if(screen==='podium'||screen==='results')return action(x?'highlights':screen==='podium'?'rematch':'details')
+  if(screen==='garage'){
+    if(!x)return action('panel')
+    const current=ui.querySelector('.angles [aria-pressed=true]')
+    return action((current?.nextElementSibling??ui.querySelector('.angles button')).dataset.act)
   }
 }
 function key(code){
@@ -703,8 +775,19 @@ function key(code){
     return action(code==='KeyQ'?'cycle:-1':'cycle:1')
   }
   if(repainting)return
+  if(code==='PadX'||code==='PadY'||code==='PadView')return menuButton(code)
+  if(screen==='settings'&&(code==='KeyQ'||code==='KeyE')){
+    const groups=[...ui.querySelectorAll('.settingGroup')]
+    const current=groups.indexOf(ui.querySelector('.setting.selected').closest('.settingGroup'))
+    const next=groups[(current+(code==='KeyE'?1:-1)+groups.length)%groups.length]
+    return select([...ui.querySelectorAll('.setting')].indexOf(next.querySelector('.setting')),true)
+  }
   if(code==='KeyF')return action('fullscreen')
-  if(code==='KeyI'){$('fps').hidden=!$('fps').hidden;return}
+  if(code==='KeyI'){
+    settings.fps=!settings.fps
+    resetCounter();showSetting('fps');store('settings',settings)
+    return
+  }
   if(code==='KeyM')return action('sound')
   if(screen==='film'){
     if(['Escape','Enter','Space','Backspace'].includes(code))endFilm()
@@ -788,7 +871,10 @@ function key(code){
     if(code==='KeyT')return openReplay()
     if(code==='KeyO')return openPhoto()
   }
-  if(code==='Escape'||code==='Backspace'||(code==='KeyP'&&screen==='pause'))return back()
+  if(code==='Escape'||code==='Backspace'||(code==='KeyP'&&screen==='pause')){
+    if(screen!=='home')return back()
+    return
+  }
   if(screen==='garage'&&code==='KeyH'&&view.panels.active)return action('panel')
   if(screen==='garage'&&code.startsWith('Arrow')){
     if(cars.length>1&&(code==='ArrowUp'||code==='ArrowDown'))return action(code==='ArrowUp'?'car:-1':'car:1')
@@ -804,7 +890,7 @@ function key(code){
   }
   if(code==='Enter'||code==='Space'){
     const active=document.activeElement
-    if(active?.tagName==='BUTTON' && active.matches(':focus-visible')&&!active.matches('.specialStage')){
+    if(controls.device!=='pad'&&active?.tagName==='BUTTON'&&active.matches(':focus-visible')&&!active.matches('.specialStage')){
       active.click();return
     }
     if(screen==='stages')action('start')
@@ -827,6 +913,7 @@ function key(code){
 document.addEventListener('click',e=>{
   const btn=e.target.closest('button[data-act]')
   if(btn){
+    if(e.detail&&controls.device==='pad')controls.device='keyboard'
     if(e.detail||!btn.closest('.paintDial,#panelSwitch'))btn.blur()
     action(btn.dataset.act)
   }
@@ -838,12 +925,18 @@ function hover(e){
 }
 ui.addEventListener('pointermove',hover);ui.addEventListener('focusin',hover)
 window.addEventListener('blur',pause)
-document.addEventListener('visibilitychange',()=>{if(document.hidden)pause()})
-window.addEventListener('resize',()=>{
+document.addEventListener('visibilitychange',()=>{
+  if(settings.fps)resetCounter()
+  if(document.hidden)pause()
+})
+function resizeView(){
   if(screen==='error'||replay?.desk?.working)return
+  if(settings.fps)resetCounter()
   if(photo)return photo.resize()
   if(view){
-    view.resize(sessionSettings().quality)
+    const {quality,resolution}=sessionSettings()
+    view.resize(quality,null,resolution)
+    showOutputSize()
     if(movie){movie.render(view,audio,ui,0);return}
     if(screen==='battle'||screen==='podium'){
       if(!battle.loading)battle.draw(0,screen==='podium')
@@ -853,7 +946,15 @@ window.addEventListener('resize',()=>{
     if(screen==='results'){finishPhoto.compose();finishPhoto.draw();return}
     if(vehicle&&document.body.classList.contains('render'))view.draw(retirement?.vehicle??vehicle,mode,0,settings.shake)
   }
-})
+}
+window.addEventListener('resize',resizeView)
+// A window can move between displays without changing its CSS size.
+function watchDensity(){
+  matchMedia('(resolution: '+window.devicePixelRatio+'dppx)').addEventListener('change',()=>{
+    watchDensity();resizeView()
+  },{once:true})
+}
+watchDensity()
 $('view').addEventListener('webglcontextlost',e=>{
   e.preventDefault();audio.stop()
   replay?.fieldAudio?.dispose()
@@ -866,24 +967,23 @@ $('view').addEventListener('webglcontextlost',e=>{
   graphicsLost=true
   failed({phase:'lost'},'lost')
 })
-let sampleStart=0,frames=0
 function frame(now){
   try{renderFrame(now)}catch(error){failed(error,'frame')}
   requestAnimationFrame(frame)
 }
 function renderFrame(now){
-  if(!$('fps').hidden){
-    if(now-sampleStart>900){
+  if(settings.fps&&!document.hidden){
+    const rate=fps.sample(now)
+    if(rate!==null){
       const moving=screen==='race'||screen==='count'
       const buffer=moving&&view?.preset==='auto'&&view.optics?.sceneBuffer
-      const detail=buffer?' · Auto '+buffer.width+'×'+buffer.height:''
-      $('fps').textContent=Math.round(1000*frames/(now-sampleStart))+' fps'+detail
-      sampleStart=now;frames=0
+      $('frameRate').textContent=rate
+      $('sceneSize').textContent=buffer?' Auto '+buffer.width+'×'+buffer.height:''
     }
-    frames++
   }
   const dt=Math.max(0,Math.min(.2,(now-lastFrame)/1000))
-  lastFrame=now;controls.poll()
+  lastFrame=now;controls.poll(screen,now)
+  if(padHints!==(controls.device==='pad'))showHints()
   if(titleReady)view.drawCover(dt)
   else if(screen==='battle'&&!battle.loading)battle.draw(dt)
   else if(screen==='photo')photo.draw(controls,dt)

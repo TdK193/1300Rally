@@ -108,6 +108,99 @@ test('stage hints follow deliberate input including the controller camera, recov
   assert.equal(input.device,'keyboard')
 })
 
+function menuPad(t,mapping='standard'){
+  const events=new EventTarget(),actions=[]
+  const pad={index:1,mapping,axes:[0,0,0,0],
+    buttons:Array.from({length:16},()=>({pressed:false,value:0}))}
+  const list=[{...structuredClone(pad),index:0,mapping:'standard'},pad]
+  install(t,'window',events)
+  install(t,'navigator',{getGamepads:()=>list})
+  const input=new Controls(code=>actions.push(code))
+  input.poll('home',0)
+  return {events,actions,pad,list,input}
+}
+
+test('menu stick ignores drift, picks one axis and repeats at a time-based rate',t=>{
+  const {input,actions,pad}=menuPad(t)
+  pad.axes[0]=.27
+  input.poll('home',15)
+  assert.equal(input.device,'keyboard')
+  pad.axes=[.76,.64]
+  input.poll('home',50)
+  assert.equal(input.padIndex,1)
+  assert.equal(input.device,'pad')
+  pad.axes=[.62,.65]
+  input.poll('home',75)
+  pad.axes=[.43,.2]
+  input.poll('home',449)
+  assert.deepEqual(actions,['ArrowRight'])
+  input.poll('home',450);input.poll('home',591);input.poll('home',600)
+  assert.deepEqual(actions,Array(3).fill('ArrowRight'))
+  pad.axes=[0,0];input.poll('home',800)
+  pad.axes=[.03,-.8];input.poll('home',830)
+  assert.equal(actions.at(-1),'ArrowUp')
+  input.clear()
+  input.poll('settings',2000)
+  assert.equal(actions.length,4,'no held direction on a new page')
+  pad.axes=[0,0];input.poll('settings',2100)
+  pad.axes=[-.7,0];input.poll('settings',2130)
+  assert.equal(actions.at(-1),'ArrowLeft')
+})
+
+test('D-pad and face buttons work on the active pad without duplicate confirms or accidental handbraking',t=>{
+  const {input,actions,pad,list}=menuPad(t)
+  pad.buttons[13].pressed=true
+  pad.axes[0]=.9
+  input.poll('pause',10)
+  assert.deepEqual(actions,['ArrowDown'])
+  pad.buttons[0].pressed=true
+  input.poll('pause',20)
+  input.clear()
+  input.poll('pause',820)
+  input.poll('race',850)
+  assert.deepEqual(actions,['ArrowDown','Enter'])
+  assert.equal(input.read().hand,false)
+  pad.buttons[0].pressed=false;input.poll('race',870)
+  pad.buttons[0].pressed=true;input.poll('race',880)
+  assert.equal(input.read().hand,true)
+  list[0].buttons[1].pressed=true
+  input.poll('settings',900)
+  assert.equal(actions.at(-1),'Escape')
+  assert.equal(input.padIndex,0)
+})
+
+test('untagged menu controllers keep button edges through loading and drop them on disconnect',t=>{
+  const {input,actions,pad,events}=menuPad(t,'')
+  pad.buttons[0].pressed=true
+  input.poll('home',5);input.poll('loading',10);input.poll('garage',90)
+  assert.deepEqual(actions,['Enter'])
+  pad.buttons[0].pressed=false
+  pad.axes[1]=.9
+  input.poll('garage',120)
+  assert.equal(actions.at(-1),'ArrowDown')
+  events.dispatchEvent(Object.assign(new Event('gamepaddisconnected'),{gamepad:pad}))
+  assert.equal(actions.at(-1),'Blur')
+  assert.equal(input.device,'keyboard')
+  assert.deepEqual(input.read(),neutralInput())
+})
+
+test('no menu repeats in driving or camera modes and no menu action while unfocused',t=>{
+  const {input,actions,pad,events}=menuPad(t)
+  for(const screen of ['race','count','photo','replay','film']){
+    pad.axes[0]=1;input.poll(screen,100)
+    pad.axes[0]=0;input.poll(screen,600)
+  }
+  events.dispatchEvent(new Event('blur'))
+  pad.buttons[0].pressed=true
+  input.poll('pause',750)
+  events.dispatchEvent(new Event('focus'))
+  input.poll('pause',800)
+  assert.deepEqual(actions,[])
+  pad.buttons[0].pressed=false;input.poll('pause',810)
+  pad.buttons[0].pressed=true;input.poll('pause',820)
+  assert.deepEqual(actions,['Enter'])
+})
+
 test('looking back follows a tilted car and both interior views use the rear glass',()=>{
   const c=new PerspectiveCamera(),car=new Object3D()
   car.position.set(-68,31,5)
