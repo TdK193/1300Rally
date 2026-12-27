@@ -1,5 +1,6 @@
 import {swingDoors} from './doorDamage.js'
 import {moveCarrier} from './carrier.js'
+import {moveKegs} from './kegLoad.js'
 import {moveDebris} from './debris.js'
 import {moveShed} from './droppedWheel.js'
 import {movePanels} from './droppedPanel.js'
@@ -19,6 +20,7 @@ export function settleWreck(v,dt){
   v.film.advance(v,dt,false)
   swingDoors(v,dt)
   if(v.carrier)moveCarrier(v,dt)
+  if(v.kegs)moveKegs(v,dt)
   if(v.sharedWorld)return
   moveDebris(v,dt)
   if(v.condition.shed)moveShed(v,dt)

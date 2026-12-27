@@ -4,7 +4,7 @@ import {sport,eleven,pickup} from './lineup.js'
 import {touring,roughRoad,tarmac,estate} from '../runningGear.js'
 import {backPanel,fittedLamp} from './dacia1300/rear.js'
 import {breakLights,loadBay} from './dacia1300/breakProfile.js'
-import {breakEntries} from './dacia1300/breakEntries.js'
+import {breakEntries,breakFinish} from './dacia1300/breakEntries.js'
 import {headlampCentre} from './dacia1300/bonnet.js'
 // The car ID owns the physics and records. Cosmetic entries share that ID.
 const originals=[headlampCentre(-1),headlampCentre(1)]
@@ -110,8 +110,8 @@ const wagon={
     halfLength:2.2,drag:.452,estate:true
   },
   chase:{height:1.923,distance:7.17},
-  exterior:(entry=fleet[0])=>standard.exterior(entry),
-  cockpit:(entry=fleet[0])=>standard.cockpit(entry)
+  exterior:(entry=fleet[0])=>breakFinish(entry).then(standard.exterior),
+  cockpit:(entry=fleet[0])=>breakFinish(entry).then(standard.cockpit)
 }
 export const cars=[standard,r100,gordini,wagon,sport,eleven,pickup,raidPickup]
 
@@ -127,6 +127,7 @@ export function inLivery(car,id){
   if(!livery||livery===base.livery)return base
   if(!versions.has(livery))versions.set(livery,{
     ...base,livery,number:livery.number,headlights:livery.headlights||base.headlights,
+    chase:livery.chase??base.chase,
     exterior:()=>base.exterior(livery),cockpit:()=>base.cockpit(livery)
   })
   return versions.get(livery)

@@ -1,4 +1,5 @@
 import {copyDebris,copyBox} from './debris.js'
+import {copyLoad} from './kegLoad.js'
 import {copyExcursion} from './excursion.js'
 import {copyCondition} from './damage.js'
 import {stepSize} from './physics.js'
@@ -24,6 +25,7 @@ export function forkVehicle(v,world=null){
   copy.debris=world?.debris&&world.debris!==v.debris?world.debris:copyDebris(v.debris)
   copy.history=world?.history&&world.history!==v.history?world.history:v.history.fork()
   copy.carrier=v.carrier?{...v.carrier,body:v.carrier.body?copyBox(v.carrier.body):null}:null
+  if(v.kegs)copy.kegs=copyLoad(v.kegs)
   copy.field=v.field?{...v.field}:null
   copy.excursion=copyExcursion(v.excursion)
   copy.drive={...v.drive}

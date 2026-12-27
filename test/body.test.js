@@ -530,6 +530,30 @@ test('Break quarter glass, rear door glass and tailgate react separately and rew
   assert.ok(!ext.root.getObjectByName('Break luggage compartment').visible)
 })
 
+test('Delta Beer moves the original meshes to the road and restores each tie-down on rewind',()=>{
+  const car=inLivery(cars.find(c=>c.id==='1300-break'),'delta-beer')
+  const ext=coachwork(car.livery,o=>o.prepareStage())
+  const v=new Vehicle(stages[0],car.dynamics,undefined,null,car.livery)
+  const kegs=ext.root.getObjectsByProperty('name','Delta Beer keg')
+  const belts=ext.root.getObjectsByProperty('name','Keg tie-downs')
+  assert.equal(kegs.length,8)
+  assert.equal(belts.length,4)
+  const mounts=kegs.map(k=>k.parent)
+  ext.update({gate:1,inspection:true})
+  assert.ok(kegs.every(k=>k.visible))
+  strike(v,{x:.38,y:.52,z:2.104,nz:-1,closing:15,delta:11,material:'rock'})
+  for(let i=0;i<40;i++)v.advance({turn:0,gas:0,hand:false,shift:0,brake:0})
+  ext.update(v.view)
+  const spilled=ext.loose.getObjectsByProperty('name','Delta Beer keg')
+  assert.ok(spilled.length>4)
+  assert.equal(spilled.length,v.kegs.loose.length)
+  assert.equal(belts.filter(b=>!b.visible).length,v.kegs.loose.filter(b=>b.roof).length)
+  for(const b of v.kegs.loose)assert.ok(spilled.some(k=>k.position.equals(b.x)&&k.quaternion.equals(b.q)))
+  ext.update()
+  assert.ok(kegs.every((k,i)=>k.parent===mounts[i]))
+  assert.ok(belts.every(b=>b.visible))
+})
+
 test('a detached Break rack stays in world space and returns to the shell when time goes back',()=>{
   const wagon=cars.find(c=>c.id==='1300-break')
   for(const entry of wagon.liveries.filter(l=>l.rack)){

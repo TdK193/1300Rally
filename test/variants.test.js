@@ -84,8 +84,9 @@ test('all additional cars can drive every route including standing water',()=>{
 
 test('Break entries share one class, retain distinct period equipment and have their own load bay',()=>{
   const wagon=car('1300-break')
-  assert.equal(new Set(wagon.liveries.map(e=>e.id)).size,8)
-  assert.equal(new Set(wagon.liveries.map(e=>e.registration)).size,8)
+  assert.equal(wagon.liveries.length,9)
+  for(const key of ['id','registration','number'])
+    assert.equal(new Set(wagon.liveries.map(e=>e[key])).size,wagon.liveries.length)
   for(const entry of wagon.liveries){
     const c=inLivery(wagon,entry.id)
     assert.equal(c.number,entry.number)

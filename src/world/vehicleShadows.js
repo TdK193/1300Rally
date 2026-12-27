@@ -95,7 +95,7 @@ export function shadowUniforms(track){
   return u
 }
 
-// Keep the nearest loose wheels, including ones left behind by a car that
+// Keep the nearest wheels and kegs, including ones left behind by a car that
 // has since been knocked out. A shutter sample only offsets the player's
 // pose, just as in the actual loose assembly. No per-frame allocations.
 export function shadeLoose(u,player,field,eye,shutter=0,projected){
@@ -123,9 +123,10 @@ export function shadeLoose(u,player,field,eye,shutter=0,projected){
       u.sheetRotation.value[slot].set(local.x,local.y,local.z,local.w)
       u.sheetExtent.value[slot].copy(extent)
     }
-    const shed=v.condition?.shed
-    if(!shed)continue
-    for(const w of shed){
+    const shed=v.condition?.shed,loose=v.kegs?.loose
+    const wheels=shed?.length||0,total=wheels+(loose?.length||0)
+    for(let n=0;n<total;n++){
+      const w=n<wheels?shed[n]:loose[n-wheels]
       const d=eye.distanceToSquared(w.x)
       if(d>72*72||v.elapsed+dt<w.at)continue
       let slot=count
@@ -135,11 +136,20 @@ export function shadeLoose(u,player,field,eye,shutter=0,projected){
         if(d>=distances[slot])continue
       }else count++
       distances[slot]=d
-      wheelPose(w,rotor,dt)
-      const p=rotor.position
-      axis.set(1,0,0).applyQuaternion(rotor.quaternion)
-      u.rollerHub.value[slot].set(p.x,p.y,p.z,w.radius)
-      u.rollerAxis.value[slot].set(axis.x,axis.y,axis.z,w.half)
+      if(w.cargo){
+        // The keg's cylinder axis is local Y. The solver's broad-phase
+        // radius includes the ends, so use the rim dimensions for shade.
+        const rim=w.corners[7]
+        axis.set(0,1,0).applyQuaternion(w.q)
+        u.rollerHub.value[slot].set(w.x.x,w.x.y,w.x.z,rim.x)
+        u.rollerAxis.value[slot].set(axis.x,axis.y,axis.z,rim.y)
+      }else{
+        wheelPose(w,rotor,dt)
+        const p=rotor.position
+        axis.set(1,0,0).applyQuaternion(rotor.quaternion)
+        u.rollerHub.value[slot].set(p.x,p.y,p.z,w.radius)
+        u.rollerAxis.value[slot].set(axis.x,axis.y,axis.z,w.half)
+      }
     }
   }
   u.rollerCount.value=count

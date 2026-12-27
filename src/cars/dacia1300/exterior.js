@@ -14,6 +14,7 @@ import {rims} from '../coachworks/hardware.js'
 import {passengerCell} from '../coachworks/cell.js'
 import {fittingsFor} from '../coachworks/trim.js'
 import {luggageCarrier} from './breakRack.js'
+import {deliveryLoad} from './breakKegs.js'
 import {fitCargo} from './breakCargo.js'
 import {fittings} from './attachments.js'
 import {fracturedPane} from './windscreenDamage.js'
@@ -177,7 +178,7 @@ export function createExterior(entry) {
   const front=batch('Front bumper assembly',shape?.072:0),rear=batch('Rear bumper assembly',shape?.072:0)
   const doors=prepareDoors(bodyBatch,m,shape)
   const profile=shape||buildBody(bodyBatch,m,skin,trunk)
-  const carrier=m.rack?luggageCarrier(bodyBatch,m,profile,root):null
+  const carrier=m.rack?luggageCarrier(bodyBatch,m,profile,root,entry):null
   if(shape){
     bodyPanels(bodyBatch,m,shape,skin,trunk)
     glazing(bodyBatch,m,shape)
@@ -216,6 +217,8 @@ export function createExterior(entry) {
   pivot.add(lid);shell.add(pivot)
   const kit=entry?.battle?armour(entry,shape,m,shell,fore,aft,lid,boot):luggageKit(entry,shape,m,shell)
   const exhaust=fitExhaust(shell,entry,{floor})
+  const kegs=entry?.kegs?deliveryLoad(shell,carrier.gear,m,entry):null
+  if(kegs)carrier.update(shell)
   // Measure the assembled body, with its own mirrors and bumper overhang.
   // Leave room for suspension travel, body roll and depth reconstruction.
   const {min,max}=new THREE.Box3().setFromObject(shell)
@@ -313,7 +316,8 @@ export function createExterior(entry) {
     dents(view.condition)
     mirrors.update(view.condition)
     doors.update(view.condition)
-    carrier?.(shell,view.carrier)
+    carrier?.update(shell,view.carrier)
+    kegs?.(view.kegs,damage.loose)
     glass(view.condition)
     const c=view.condition
     fittings(fore,aft,c)

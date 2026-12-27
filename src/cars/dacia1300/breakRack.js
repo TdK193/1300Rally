@@ -1,6 +1,6 @@
 import {Group,Quaternion} from 'three'
 import {luggageFinish} from './cargoSurfaces.js'
-import {rackCentre} from '../../carrier.js'
+import {rackCentre,carrierPose} from '../../carrier.js'
 import {material,seq,pi,tau,texture,batch} from './extSurface.js'
 
 // Bolt-on service trim. The feet sit on the gutters, the two transverse
@@ -131,11 +131,11 @@ function pack(body,m,rescue){
 
 // Separate the rubber feet from the removable basket. Render a released
 // rack in world space while keeping it in the car's resource lifecycle.
-export function luggageCarrier(pads,m,frame,root){
+export function luggageCarrier(pads,m,frame,root,entry){
   const basket=batch('Gutter rack'),load=batch('Strapped equipment')
   const rescue=m.rack==='salvamont'
   carrier(basket,m,frame,rescue,pads)
-  pack(load,m,rescue)
+  if(!entry.kegs)pack(load,m,rescue)
   const pivot=new Group(),secured=new Group(),gear=load.finish(),rails=basket.finish()
   const [x,y,z]=rackCentre
   pivot.name='Break roof carrier'
@@ -144,21 +144,15 @@ export function luggageCarrier(pads,m,frame,root){
   secured.add(gear)
   pivot.add(rails,secured)
   const inverse=new Quaternion()
-  return (shell,c)=>{
+  function update(shell,c){
+    carrierPose(c,pivot,secured)
     if(c?.body){
       if(pivot.parent!==root)root.add(pivot)
       const b=c.body
       inverse.copy(root.quaternion).invert()
       pivot.position.copy(b.x).sub(root.position).applyQuaternion(inverse)
       pivot.quaternion.copy(inverse).multiply(b.q)
-    }else{
-      if(pivot.parent!==shell)shell.add(pivot)
-      pivot.position.set(x+(c?.x||0)*.24,y+(c?.lift||0)*.5-.026*(c?.wear||0),z+(c?.z||0)*.24)
-      pivot.rotation.set((c?.z||0)*.29,0,-.038*(c?.wear||0)*(c?.side||0)-(c?.x||0)*.32)
-    }
-    const wear=c?.wear||0
-    pivot.scale.y=1-.19*wear
-    secured.position.set((c?.shiftX||0)+(c?.x||0)*.67,(c?.lift||0)*.5,(c?.shiftZ||0)+(c?.z||0)*.67)
-    secured.rotation.set((c?.z||0)*.38,wear*(c?.side||0)*.026,-(c?.x||0)*.57)
+    }else if(pivot.parent!==shell)shell.add(pivot)
   }
+  return {update,gear}
 }

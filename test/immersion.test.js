@@ -177,6 +177,21 @@ test('the Break can lose individual bridge sections, tip off the deck and land i
 })
 
 const mountain=cars.find(c=>c.id==='1300-break').liveries.filter(e=>e.rack)
+test('a Bicaz rollover separates the four roof kegs without changing the Break trajectory',()=>{
+  const delivery=approach(1949,-51,80,gorge,mountain.find(e=>e.kegs))
+  const plain=approach(1949,-51)
+  for(let i=0;i<220;i++){
+    delivery.advance(n)
+    plain.advance(n)
+  }
+  assert.ok(delivery.carrier.body)
+  const drums=delivery.kegs.loose.filter(b=>b.roof)
+  assert.equal(drums.length,4)
+  for(const b of drums)assert.ok(b.x.distanceTo(delivery.carrier.body.x)>.25)
+  assert.deepEqual(delivery.excursion,plain.excursion)
+  assert.deepEqual(delivery.condition,plain.condition)
+})
+
 test('a roll tears the carrier off at the bank and rewinds without changing handling',()=>{
   const equipped=approach(1949,-51,80,gorge,mountain[0]),plain=approach(1949,-51)
   assert.ok(equipped.carrier&&!plain.carrier)
